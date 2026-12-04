@@ -78,7 +78,7 @@ const onSignOut = () => {
  * into view, and the strip fades the edge that continues rather than cutting a chip mid-word.
  */
 const subnav = ref<HTMLElement | null>(null);
-const subnavEdges = useScrollEdges(subnav);
+const { start: subnavStart, end: subnavEnd, update: updateSubnav } = useScrollEdges(subnav);
 
 watch(
   open,
@@ -92,7 +92,7 @@ watch(
     const offset =
       active.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
     strip.scrollLeft = offset - (strip.clientWidth - active.clientWidth) / 2;
-    subnavEdges.update();
+    updateSubnav();
   },
   { immediate: true },
 );
@@ -119,9 +119,9 @@ watch(
         ref="subnav"
         class="subnav"
         aria-label="Settings sections"
-        :data-scroll-start="subnavEdges.start.value ? '' : undefined"
-        :data-scroll-end="subnavEdges.end.value ? '' : undefined"
-        @scroll.passive="subnavEdges.update"
+        :data-scroll-start="subnavStart ? '' : undefined"
+        :data-scroll-end="subnavEnd ? '' : undefined"
+        @scroll.passive="updateSubnav"
       >
         <button
           v-for="section in SECTIONS"
@@ -261,24 +261,6 @@ watch(
     min-height: var(--size-tap);
     padding-inline: var(--space-md);
     white-space: nowrap;
-  }
-
-  .subnav[data-scroll-start] {
-    mask-image: linear-gradient(to right, transparent, currentcolor var(--space-lg));
-  }
-
-  .subnav[data-scroll-end] {
-    mask-image: linear-gradient(to left, transparent, currentcolor var(--space-lg));
-  }
-
-  .subnav[data-scroll-start][data-scroll-end] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      currentcolor var(--space-lg),
-      currentcolor calc(100% - var(--space-lg)),
-      transparent
-    );
   }
 
   .subnav-divider {

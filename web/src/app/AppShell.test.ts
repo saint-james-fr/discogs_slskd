@@ -99,3 +99,34 @@ it("opens the narrow navigation drawer, closes it on Escape and on a route chang
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 });
+
+it("closes the drawer when the window grows past the shell breakpoint, releasing the page scroll lock", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  const toggle = screen.getByRole("button", { name: "Open navigation" });
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+  // jsdom has no matchMedia: stand in a desktop query for the resize the shell listens for.
+  const original = Object.getOwnPropertyDescriptor(window, "matchMedia");
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
+  });
+  try {
+    await fireEvent(window, new Event("resize"));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    if (original === undefined) {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    } else {
+      Object.defineProperty(window, "matchMedia", original);
+    }
+  }
+});

@@ -189,6 +189,16 @@ describe("design tokens", () => {
     expect(classAttributes.filter((classes) => /\bdark:/.test(classes))).toEqual([]);
   });
 
+  it("uses the one shell breakpoint for every width media query", () => {
+    // `--breakpoint-shell` is the single layout switch; a stray 900px or 640px would fork the narrow mode.
+    const widths = styled
+      .flatMap((path) =>
+        Array.from(read(path).matchAll(/@media \(width\s*[<>=]+\s*([^)]+)\)/g), (match) => match[1]?.trim()),
+      )
+      .filter((value): value is string => value !== undefined);
+    expect([...new Set(widths)]).toEqual(["56.25rem"]);
+  });
+
   it("are all used somewhere: by var(), by a utility, or by the token they rename", () => {
     const sources = files.filter((path) => /\.(vue|css|ts)$/.test(path));
     const source = sources

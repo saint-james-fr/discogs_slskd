@@ -30,24 +30,23 @@ const props = defineProps<{
  * edge — which is what happens on a phone to any lane past the third.
  */
 const strip = ref<HTMLElement | null>(null);
-const edges = useScrollEdges(strip);
+const { start: scrollStart, end: scrollEnd, update: updateScroll } = useScrollEdges(strip);
 
-watch(
-  () => props.current,
-  async () => {
-    await nextTick();
-    const element = strip.value;
-    const active = element?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!element || !active) {
-      return;
-    }
-    const offset =
-      active.getBoundingClientRect().left - element.getBoundingClientRect().left + element.scrollLeft;
-    element.scrollLeft = offset - (element.clientWidth - active.clientWidth) / 2;
-    edges.update();
-  },
-  { immediate: true },
-);
+const revealActive = async () => {
+  await nextTick();
+  const element = strip.value;
+  const active = element?.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!element || !active) {
+    return;
+  }
+  const offset =
+    active.getBoundingClientRect().left - element.getBoundingClientRect().left + element.scrollLeft;
+  element.scrollLeft = offset - (element.clientWidth - active.clientWidth) / 2;
+  updateScroll();
+};
+
+// A count arriving after the data loads can move the open tab; keep it in view whenever the row's width changes.
+watch(() => [props.current, props.tabs.map((tab) => tab.count).join("|")], revealActive, { immediate: true });
 </script>
 
 <template>
@@ -55,9 +54,9 @@ watch(
     ref="strip"
     class="tabs"
     :aria-label="label"
-    :data-scroll-start="edges.start.value ? '' : undefined"
-    :data-scroll-end="edges.end.value ? '' : undefined"
-    @scroll.passive="edges.update"
+    :data-scroll-start="scrollStart ? '' : undefined"
+    :data-scroll-end="scrollEnd ? '' : undefined"
+    @scroll.passive="updateScroll"
   >
     <RouterLink
       v-for="tab in tabs"
@@ -122,24 +121,6 @@ watch(
   .tab {
     min-height: var(--size-tap);
     padding-inline: var(--space-md);
-  }
-
-  .tabs[data-scroll-start] {
-    mask-image: linear-gradient(to right, transparent, currentcolor var(--space-lg));
-  }
-
-  .tabs[data-scroll-end] {
-    mask-image: linear-gradient(to left, transparent, currentcolor var(--space-lg));
-  }
-
-  .tabs[data-scroll-start][data-scroll-end] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      currentcolor var(--space-lg),
-      currentcolor calc(100% - var(--space-lg)),
-      transparent
-    );
   }
 }
 </style>

@@ -28,6 +28,7 @@ import type {
   TrackRow,
 } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
+import { extraFixtures } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
 
 /**
@@ -514,46 +515,11 @@ const maintenanceView: MaintenanceDto = {
   canceled: false,
 };
 
-/** Two on-disk covers, so the artwork compare lanes have something to judge (and to tap through). */
-const artSvg = (fill: string, letter: string) =>
-  btoa(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="${fill}"/><text x="200" y="250" font-size="180" text-anchor="middle" fill="#fff" font-family="sans-serif">${letter}</text></svg>`,
-  );
-
 mockCommands({
+  ...extraFixtures,
   // `#/setup?audit-onboarding=1` renders onboarding after it is done, so the setup screen can be audited too.
   getSettings: () =>
     location.hash.includes("audit-onboarding") ? { ...auditSettings, onboardingDone: false } : auditSettings,
-  scanReleaseArtwork: () => ({
-    variants: [
-      {
-        fingerprint: "cover-cover-jpg",
-        thumbBase64: artSvg("#3b6ea5", "A"),
-        previewBase64: artSvg("#3b6ea5", "A"),
-        mime: "image/svg+xml",
-        width: 1200,
-        height: 1200,
-        sources: ["cover_jpg" as const],
-        positions: ["A1", "A2"],
-      },
-      {
-        fingerprint: "cover-embedded",
-        thumbBase64: artSvg("#a5643b", "B"),
-        previewBase64: artSvg("#a5643b", "B"),
-        mime: "image/svg+xml",
-        width: 600,
-        height: 600,
-        sources: ["embedded" as const],
-        positions: ["A3"],
-      },
-    ],
-    scannedTracks: 19,
-    totalTracks: 19,
-    catalogCoverUrl: null,
-    settled: false,
-  }),
-  applyDiscogsCoverArt: () => ({ embedded: 0, written: 19, skipped: 0, failed: 0 }),
-  applyOnDiskArtworkVariant: () => ({ embedded: 19, written: 1, skipped: 0, failed: 0 }),
   getEngineStatus: () => ({
     ready: true,
     severity: "ok",
@@ -891,19 +857,6 @@ mockCommands({
       },
     ],
   }),
-  // One Discogs match, so the title field's link popover can be judged at phone width.
-  searchDiscogs: () => [
-    {
-      discogs: 7,
-      artist: "Broadcast",
-      title: "Tender Buttons",
-      year: 2005,
-      label: "Warp Records",
-      format: 'Vinyl, 12", EP',
-      catalogNumber: "WARP123",
-      thumbUrl: null,
-    },
-  ],
   // Two folders for one search, so the results list has a row to judge: one complete, one partial.
   lookupSoulseek: ({ artist, title }) => {
     const named = `${artist} ${title}`.trim() || "broadcast tender buttons";
