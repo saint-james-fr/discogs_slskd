@@ -204,7 +204,8 @@ jobs:
         run: |
           args=(--target "$SIDECAR_TARGET" --ci)
           if [[ -n "$BUNDLES" ]]; then
-            args+=(--bundles "$BUNDLES")
+            read -r -a bundle_list <<< "$BUNDLES"
+            args+=(--bundles "${bundle_list[@]}")
           fi
           node web/node_modules/@tauri-apps/cli/tauri.js build "${args[@]}"
 
