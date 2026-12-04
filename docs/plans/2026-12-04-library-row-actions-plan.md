@@ -9,12 +9,12 @@
 
 A track row on the release page gets a `…` menu beside its existing primary action. The menu has:
 
-1. **Delete from library** — delete the filed copy from disk, append the path to `library-deletes.tsv`, and clear the track to
+1. **Delete file from library** — delete the filed copy from disk, append the path to `library-deletes.tsv`, and clear the track to
    *missing* so the release can hunt it again. The row stays in the tracklist.
 2. **Remove track** — remove the row from the release. If the row is filed, its file is deleted and logged first.
 3. **Manual search** — go to Manual search with this track's metadata prefilled and run the search immediately.
 
-The two delete verbs are deliberately different: “Delete from library” undoes a **file**, “Remove track” undoes a **row**.
+The two delete verbs are deliberately different: “Delete file from library” undoes a **file**, “Remove track” undoes a **row**.
 The motivating case needed the second one (a phantom row that is not on the Discogs tracklist).
 
 ## Context — the row this came from
@@ -34,12 +34,12 @@ that repair.
 |---|----------|
 | D0 | “Library row” here means a **track row on the release page** (the filed copy is the library item); the Library release list is unchanged in this slice |
 | D1 | The `…` menu lives at the end of each **release-page track row**, after the row's existing primary action |
-| D2 | **Delete from library** = file + log + clear filing; row becomes *missing* and keeps `wanted` |
+| D2 | **Delete file from library** = file + log + clear filing; row becomes *missing* and keeps `wanted` |
 | D3 | **Remove track** = drop the row; deletes and logs the file too when the row is filed |
 | D4 | **Manual search** = `#/search?artist=…&track=…&run=1`, search starts on arrival, query is dropped after it starts |
 | D5 | Destructive items use the existing `window.confirm` pattern (like “Remove from the app”), with the file path in the body; a shared confirm sheet is a separate design-system task |
 | D6 | `release::handle` stays the only release-state writer; file work happens before the `Input`, like `drop_duplicate_copy` |
-| D7 | The release gets a **global** `Delete files from library` in its hero `…` menu (every filed file + log + clear). `Remove from the app` stays state-only, so the two intents are explicit |
+| D7 | The release gets a **global** `Delete library files` in its hero `…` menu (every filed file + log + clear). `Remove from the app` stays state-only, so the two intents are explicit |
 
 ## UX
 
@@ -49,17 +49,17 @@ that repair.
   `aria-expanded`. It sits in `.row-actions` after Download / Take anyway / Hunt / Search now.
 - Menu items, in order:
   - `Manual search` (`search`) — always.
-  - `Delete from library` (`trash`, danger) — only when `track.filed`.
+  - `Delete file from library` (`trash`, danger) — only when `track.filed`.
   - `Remove track` (`x-circle`, danger) — always. When filed, its confirm says the file will be deleted and logged.
 - A separator before the dangerous group, mirroring the hero's `…` menu.
 - The menu must escape the tracklist's scroll container: teleport the panel to `body` and position it from the trigger's
   `getBoundingClientRect()`; close on outside pointerdown, `Escape` (returning focus to the trigger), scroll and resize.
-- Narrow screens (`max-shell`, `< 56.25rem`): the same items render as a bottom sheet (scrim, full width, 44px rows,
+- Narrow screens (`< 56.25rem`): the same items render as a bottom sheet (scrim, full width, 44px rows,
   safe-area padding). This is the mobile worktree's grammar, not a shrunken desktop popover.
 
 ### Confirmations
 
-- Delete from library:
+- Delete file from library:
   > Delete “{track}” from the library?
   >
   > {path}
@@ -173,7 +173,7 @@ The hero already hand-rolls this pattern (`ReleaseHero.vue` `open` + scrim + `<m
   clamp inline to the viewport.
 - Close on: action, outside `pointerdown`, `Escape` (focus back), scroll/resize.
 - `role="menu"` / `role="menuitem"`; focus the first item on open; arrow keys move.
-- `max-shell`: render the panel as a bottom sheet instead (scrim + sheet), because a 320px popover is a lie on a phone.
+- Under `56.25rem`: render the panel as a bottom sheet instead (scrim + sheet), because a 320px popover is a lie on a phone.
 - Reuse `--z-overlay`, `--shadow-overlay`, `--radius-lg` and the hero's `.menu-item` look. Do **not** refactor
   `ReleaseHero` in this PR; a follow-up can adopt the primitive.
 
@@ -201,7 +201,7 @@ Add a `trash` icon to `web/src/shared/ui/icons.ts`.
 ### Web tests
 
 - `ReleaseTracklist`/`ReleasePage`:
-  - filed row shows Delete from library + Remove track + Manual search; missing row hides Delete from library.
+  - filed row shows Delete file from library + Remove track + Manual search; missing row hides it.
   - confirming calls the command with `(7, "A1")`.
   - cancelling calls nothing.
   - remove is disabled while that position transfers.
@@ -230,42 +230,43 @@ Add a `trash` icon to `web/src/shared/ui/icons.ts`.
 - Tests: `manual-search.test.ts` for parsing; `ManualSearchPage.test.ts` for “arrives, calls `lookupSoulseek` with artist +
   track, query is replaced”; and “no query means no automatic call”.
 
-## Phase 5 — Mobile worktree alignment
+## Phase 5 — Mobile / narrow layout
 
-`feat/mobile-ui` is a **moving target**: this branch was fast-forwarded to its tip `49b5f77`, and that worktree still has
-uncommitted `UiCover` edits. Treat the mobile work as the base for narrow layout, not as a parallel reimplementation.
+`feat/mobile-ui` is still in progress in its own worktree, so this branch ships on `develop` and carries only the narrow
+rules its own controls need — not the mobile pass itself:
 
-- Use its primitives: `max-shell:` (`--breakpoint-shell: 56.25rem`), `--size-tap: 44px`, `--radius-lg`,
-  `--duration-normal`, and `UiIconButton`'s phone sizing. Do not add a second breakpoint or duplicate those tokens.
-- `ReleaseTracklist` at narrow width (from mobile): `.row-actions` moves under Quality and is always visible. The `…`
-  trigger is a `UiIconButton`, so it is 44px there; check 320px with a text primary + icon, and let the cell wrap rather
-  than overflow.
-- The menu bottom sheet uses `--size-tap` rows and `env(safe-area-inset-bottom)`.
-- Rebase/restack after mobile lands:
-  `git rebase --onto develop <mobile-tip> feat/library-row-actions` once `feat/mobile-ui` is on `develop`, so the final PR
-  does not carry the mobile commits.
-- If a later slice adds the same menu to **Library release rows**, use `UiListRow`'s `stackAction` (added by mobile) instead
-  of a custom grid. That is out of scope here; the release page tracklist is the ask.
+- The same `56.25rem` breakpoint as the mobile pass, without depending on its `max-shell` variant or tokens.
+- `.row-actions` is visible on touch (no hover), the `…` trigger is 44px, sheet items are 44px, and the sheet respects
+  `env(safe-area-inset-bottom)`.
+- When the mobile pass lands, its tracklist grid owns *where* the actions sit; reconcile the duplicate visibility/tap
+  rules then. No second breakpoint is introduced.
+- If a later slice adds the same menu to **Library release rows**, adopt `UiListRow`'s `stackAction` from the mobile pass
+  instead of a custom grid. That is out of scope here; the release page tracklist is the ask.
 
 ## Implementation notes (as landed)
 
-- Domain: `Input::RemoveTrack`, `History::TrackRemoved`, `Rejected::TrackTransferring`; the decision drops the row,
-  its track-search sources and inactive transfers, withdraws its queued track search, and lets the existing
-  `end_hunt_when_nothing_is_missing` close a hunt.
-- Core: `App::{delete_filed_track, remove_track, delete_release_files}` in `library/local_file.rs`, sharing
-  `filed_path` / `delete_file_logged`; all file work precedes the `Input`.
+- Domain: `Input::RemoveTrack { position, file }`, `Input::FiledFilesDeleted { positions }`,
+  `History::TrackRemoved`, `History::FiledFilesDeleted`, `Rejected::TrackTransferring`; the decisions drop the row,
+  its track-search sources and transfers, withdraw queued `TrackSearch`/`FileTrack` work, and let the existing
+  `end_hunt_when_nothing_is_missing` close a hunt. Clearing N filings is one decision, so one notice/refetch.
+- Core: `App::{delete_filed_track, remove_track, delete_release_files}` in `library/local_file.rs`. Paths are checked
+  lexically and canonically against the library root, a path referenced by another release is refused, a missing
+  library root (unmounted volume) is refused rather than silently cleared, and a file already gone is cleared without
+  a log row. A failed log append no longer skips the state change: it returns `Partial { deleted, error }` after
+  clearing, so the row cannot be stranded as filed against a deleted file.
 - API: `tools::{delete_filed_track, remove_track, delete_release_files}` plus Tauri wrappers and daemon routes;
   bindings regenerated; route parity green.
-- Web: `UiMenuButton` (shared, teleported, bottom sheet under `max-shell`), track-row `…` with
-  Manual search / Delete from library / Remove track, hero `…` with Manual search / Delete files from library, and
+- Web: `UiMenuButton` (shared, teleported, bottom sheet under `56.25rem`), track-row `…` with
+  Manual search / Delete file from library / Remove track, hero `…` with Manual search / Delete library files, and
   `ManualSearchPage` auto-run for `?artist=&title=&track=&run=1`.
-- Tests: 6 core scenarios in `crates/core/tests/scenarios/row_actions.rs`, domain table tests, and the web suites
-  (596 tests) including the menu, row actions and deep link.
+- Tests: 11 core scenarios in `crates/core/tests/scenarios/row_actions.rs` (outside/`..` escape, shared path,
+  vanished file, log failure, partial release delete), domain table tests, and 600 web tests including the menu,
+  row actions, confirms and deep link.
 - `World` now expects `library_disk: true` for filing/removal inputs, matching `release::handle`.
 
 ## Out of scope (YAGNI)
 
-- Undo/Trash in the app (the OS Trash is the safety net; the delete log is the contract for other apps).
+- Undo/Trash in the app: files are unlinked (`std::fs::remove_file`), not moved to the OS Trash. The delete log is the contract for other apps, not a recovery path.
 - Deleting a release and all its files in one action (the release hero's “Remove from the app” stays file-safe).
 - Reordering/removing rows in bulk; Maintenance's duplicate lane already covers bulk deletes.
 - A generic menu refactor of `ReleaseHero`.
@@ -274,12 +275,12 @@ uncommitted `UiCover` edits. Treat the mobile work as the base for narrow layout
 
 | Risk | Mitigation |
 |------|------------|
-| Deleting the wrong file | Path must be inside `settings.folders.library`, track must be filed, confirm shows the full path; the store is untouched until the file is gone |
-| File deleted, state not saved | Same failure mode as `drop_duplicate_copy`; the stale-file lane already resolves it. Log is appended before the state change |
+| Deleting the wrong file | Path must resolve inside `settings.folders.library` (lexical + canonical), must not be referenced by another release, track must be filed, confirm shows the full path; the store is untouched until the file is gone |
+| File deleted, state not saved | The state change is attempted even when the log append fails; a failed state write returns `Partial { deleted, error }` and the stale-file lane resolves it |
 | Menu clipped by the tracklist scroll box | Teleport + fixed positioning, not absolute inside the scroll container |
 | `Remove track` undone by a Discogs refresh | Confirm copy says it; the refresh re-adds Discogs-listed positions by design |
 | Daemon/Tauri drift | `scripts/check-route-parity.sh` + `just bindings` in the check ladder |
-| Mobile branch still moving | Restack before push; do not duplicate `max-shell`/tap tokens |
+| Mobile pass lands later | This branch uses the same `56.25rem` breakpoint but not its tokens; reconcile the narrow tracklist rules when mobile merges |
 
 ## Suggested PR order
 
