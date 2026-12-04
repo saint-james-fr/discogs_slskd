@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{History, Input, JobPayload, ReleaseId, Timestamp};
+use domain::{History, Input, JobPayload, ReleaseId, Timestamp, TrackOutcome};
 use dss_core::auto_hunt::{AutoFacts, AutoPass};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
@@ -38,6 +38,7 @@ use crate::timeline::Timeline;
 use tempfile::TempDir;
 
 type WorldExecutor = Recorded<Executor<FakeDiscogs, FakeSlskd>>;
+type FiledSignature = (Option<String>, BTreeSet<(String, String)>);
 
 /// 2026-01-01T00:00:00Z: scenarios start at a fixed instant so timelines are reproducible.
 const START: Timestamp = Timestamp(1_767_225_600_000);
@@ -312,38 +313,7 @@ impl World {
         origin: Origin,
     ) -> Result<(), HandleError> {
         let label = format!("{input:?} on release {}", release.0);
-        let library_disk = match &input {
-            Input::LocalFileFiled { .. }
-            | Input::TrackFiled { .. }
-            | Input::TrackRepathed { .. }
-            | Input::ClearStaleFile { .. } => true,
-            Input::RemoveTrack { position } => self
-                .view(release)
-                .tracks
-                .iter()
-                .any(|track| &track.position == position && track.outcome.is_filed()),
-            Input::ReleaseListed(_)
-            | Input::ReleaseFetched(_)
-            | Input::TracklistReplaced(_)
-            | Input::SetTrackWanted { .. }
-            | Input::HuntRelease
-            | Input::SkipRelease
-            | Input::UnskipRelease
-            | Input::StopHunt
-            | Input::SearchFinished(_)
-            | Input::SearchTrackNow { .. }
-            | Input::ManualRelease(_)
-            | Input::DiscogsMetadata(_)
-            | Input::PickedFolder(_)
-            | Input::RetriesExhausted { .. }
-            | Input::DownloadBest
-            | Input::DownloadBestAnyway
-            | Input::CancelTransfers
-            | Input::CancelTransfer { .. }
-            | Input::DownloadTracks { .. }
-            | Input::DownloadPicks { .. }
-            | Input::TransferObserved { .. } => false,
-        };
+        let before_paths = self.filed_signature(release);
         let before = self.history_rows();
         let result = self
             .runtime
@@ -358,6 +328,7 @@ impl World {
             format!("{label} → {outcome}"),
         );
         let committed = self.history_rows() > before;
+        let library_disk = before_paths != self.filed_signature(release);
         self.check_notices(release, committed, library_disk);
         result
     }
@@ -474,12 +445,12 @@ impl World {
         self.run_until_idle()
     }
 
-    /// The scenario clock's current instant.
     /// Runs one async call against this world's app on its own runtime. User actions are sync; file work is async.
     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
         self.runtime.block_on(future)
     }
 
+    /// The scenario clock's current instant.
     pub fn now(&self) -> Timestamp {
         self.clock.now()
     }
@@ -661,6 +632,25 @@ impl World {
                 .optional()?;
             Ok(u32::try_from(burns.unwrap_or(0)).unwrap_or(u32::MAX))
         })
+    }
+
+    /// The parts of a release that live on disk (album folder and filed paths), for the notice oracle.
+    fn filed_signature(&self, release: ReleaseId) -> Option<FiledSignature> {
+        let detail: Option<ReleaseDetail> = self.read(move |conn| get_release(conn, release));
+        let detail = detail?;
+        Some((
+            detail.library_folder,
+            detail
+                .tracks
+                .iter()
+                .filter_map(|track| match &track.outcome {
+                    TrackOutcome::Filed { path, .. } => {
+                        Some((track.position.0.clone(), path.clone()))
+                    }
+                    TrackOutcome::Missing => None,
+                })
+                .collect(),
+        ))
     }
 
     pub fn view(&self, release: ReleaseId) -> ReleaseDetail {

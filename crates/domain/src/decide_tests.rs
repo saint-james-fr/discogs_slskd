@@ -142,6 +142,7 @@ fn table_test_for(input: &Input) -> fn() {
             a_tracklist_refresh_carries_a_filed_file_to_its_new_position
         }
         Input::RemoveTrack { .. } => removing_a_row_drops_it_and_its_queued_search,
+        Input::FiledFilesDeleted { .. } => deleting_filed_files_clears_them_in_one_decision,
     }
 }
 
@@ -218,6 +219,10 @@ fn every_input_variant_has_a_table_test() {
         Input::TracklistReplaced(Box::new(fetched(&["A1"]))),
         Input::RemoveTrack {
             position: "A1".into(),
+            file: false,
+        },
+        Input::FiledFilesDeleted {
+            positions: vec!["A1".into()],
         },
     ];
     for input in &inputs {
@@ -227,16 +232,28 @@ fn every_input_variant_has_a_table_test() {
 
 #[test]
 fn removing_a_row_drops_it_and_its_queued_search() {
-    let release = ReleaseBuilder::new(ReleaseId(1))
+    let mut release = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["A1", "A2"])
         .filed("A1", FileId(7))
         .source("keeper", &["A2"])
         .build()
         .unwrap();
+    release.sources.push(Source {
+        peer: "one-track".into(),
+        directory: r"Music\one-track\Album".into(),
+        files: Vec::new(),
+        free_slot: true,
+        upload_speed: 1_000_000,
+        queue_length: 0,
+        match_score: 1000,
+        found_by: FoundBy::TrackSearch("A2".into()),
+        rejected_at: None,
+    });
     let decision = decide(
         &release,
         Input::RemoveTrack {
             position: "A2".into(),
+            file: true,
         },
         &now_ctx(),
     )
@@ -248,10 +265,24 @@ fn removing_a_row_drops_it_and_its_queued_search() {
         release: ReleaseId(1),
         track: "A2".into(),
     }));
+    assert!(
+        decision
+            .release
+            .sources
+            .iter()
+            .all(|source| source.found_by != FoundBy::TrackSearch("A2".into())),
+        "the removed track's track-search source goes with it"
+    );
+    assert_eq!(
+        decision.release.sources.len(),
+        1,
+        "a release-search source stays"
+    );
     assert_eq!(
         decision.history,
         [History::TrackRemoved {
             position: "A2".into(),
+            file: true,
         }]
     );
     assert_eq!(decision.release.check_invariants(), Ok(()));
@@ -269,6 +300,7 @@ fn removing_the_last_wanted_missing_track_ends_the_hunt() {
         &release,
         Input::RemoveTrack {
             position: "A2".into(),
+            file: false,
         },
         &now_ctx(),
     )
@@ -291,6 +323,7 @@ fn a_running_transfer_keeps_its_row() {
             &release,
             Input::RemoveTrack {
                 position: "A2".into(),
+                file: false,
             },
             &now_ctx(),
         ),
@@ -1030,4 +1063,86 @@ pub(crate) fn metadata_only_updates_the_file_not_the_link() {
     );
     assert_eq!(d.release.tracks.len(), 1, "no new tracks are added");
     assert_eq!(d.history, [History::CatalogChanged]);
+}
+
+#[test]
+fn deleting_filed_files_clears_them_in_one_decision() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2", "A3"])
+        .filed("A1", FileId(7))
+        .filed("A2", FileId(8))
+        .build()
+        .unwrap();
+    let decision = decide(
+        &release,
+        Input::FiledFilesDeleted {
+            positions: vec!["A1".into(), "A2".into(), "gone".into()],
+        },
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert!(
+        decision
+            .release
+            .tracks
+            .iter()
+            .filter(|track| track.position != Position("A3".into()))
+            .all(|track| !track.outcome.is_filed()),
+        "both filed rows become missing"
+    );
+    assert_eq!(
+        decision.history,
+        [History::FiledFilesDeleted {
+            positions: vec!["A1".into(), "A2".into()],
+        }],
+        "one history row for the whole user action"
+    );
+}
+
+#[test]
+fn a_completed_transfer_keeps_its_row_until_filing() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .transfer("t1", "A2", "peer", TransferState::Completed)
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        decide(
+            &release,
+            Input::RemoveTrack {
+                position: "A2".into(),
+                file: false,
+            },
+            &now_ctx(),
+        ),
+        Err(Rejected::TrackTransferring("A2".into())),
+        "the file job would run after the row is gone"
+    );
+}
+
+#[test]
+fn deleting_a_file_withdraws_its_pending_file_job() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .filed("A1", FileId(7))
+        .transfer("t1", "A1", "peer", TransferState::Completed)
+        .build()
+        .unwrap();
+    let decision = decide(
+        &release,
+        Input::FiledFilesDeleted {
+            positions: vec!["A1".into()],
+        },
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert!(decision.withdraw.contains(&JobPayload::FileTrack {
+        release: ReleaseId(1),
+        transfer: "t1".into(),
+        position: "A1".into(),
+        remote_path: String::new(),
+    }));
 }

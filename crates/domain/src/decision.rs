@@ -147,6 +147,12 @@ pub enum History {
     /// The user removed this row from the release; the tracklist no longer lists it.
     TrackRemoved {
         position: Position,
+        /// The caller also deleted and logged the filed file.
+        file: bool,
+    },
+    /// The user deleted filed copies; the rows stay, missing and huntable.
+    FiledFilesDeleted {
+        positions: Vec<Position>,
     },
     /// The user asked for a track search now, skipping its wait (P8).
     SearchForced {
