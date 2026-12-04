@@ -6,11 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use domain::{Input, Position, ReleaseId, TrackOutcome};
+use domain::{Input, Position, Release, ReleaseId, TrackOutcome, TransferState};
 
 use crate::App;
 use crate::jobs::Origin;
 use crate::library::{FileTagWriter, LibraryFs, StdLibraryFs, TagWriter, patch_for_track};
+use crate::release::HandleError;
 use crate::release::store::{load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
@@ -33,12 +34,20 @@ pub enum LocalFileError {
     NotFiled(Position),
     #[error("the file is still referenced by a track")]
     Referenced,
+    #[error("the library folder is not available at {}", .0.display())]
+    LibraryUnavailable(PathBuf),
+    #[error("deleting {path}: {error}")]
+    Delete { path: String, error: String },
     #[error("logging the deletion to {}: {error}", path.display())]
     Log { path: PathBuf, error: String },
     #[error("tagging {path}: {error}")]
     Tag { path: String, error: String },
+    #[error("{0}")]
+    NotAllowed(String),
     #[error("the filing was refused: {0}")]
     Refused(String),
+    #[error("deleted {deleted} file(s), then {error}")]
+    Partial { deleted: u32, error: String },
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error("the file work stopped: {0}")]
@@ -63,7 +72,7 @@ impl App {
             .await?;
         let row = row.ok_or(LocalFileError::UnknownRelease(release))?;
         let folders = folders.ok_or(LocalFileError::NoFolders)?;
-        if !path.starts_with(&folders.library) {
+        if !path_inside_library(&path, &folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
         if !path.is_file() {
@@ -122,7 +131,7 @@ impl App {
     ) -> Result<(), LocalFileError> {
         self.handle(release, Input::ClearStaleFile { position }, Origin::User)
             .await
-            .map_err(|error| LocalFileError::Refused(error.to_string()))?;
+            .map_err(|error| handle_refusal(&error))?;
         Ok(())
     }
 
@@ -258,10 +267,10 @@ impl App {
             .read(|conn| read_settings(conn).map(|settings| settings.folders))
             .await?
             .ok_or(LocalFileError::NoFolders)?;
-        if !drop.starts_with(&folders.library) {
+        if !path_inside_library(&drop, &folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
-        if !keeper.starts_with(&folders.library) {
+        if !path_inside_library(keeper, &folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
         let filed_paths: Vec<&Path> = row
@@ -324,7 +333,6 @@ impl App {
             })
             .await?;
         let row = row.ok_or(LocalFileError::UnknownRelease(release))?;
-        let folders = folders.ok_or(LocalFileError::NoFolders)?;
         let track = row
             .track(position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
@@ -332,29 +340,64 @@ impl App {
             TrackOutcome::Filed { path, .. } => PathBuf::from(path),
             TrackOutcome::Missing => return Err(LocalFileError::NotFiled(position.clone())),
         };
-        if !path.starts_with(&folders.library) {
+        let folders = folders.ok_or(LocalFileError::NoFolders)?;
+        if !folders.library.is_dir() {
+            return Err(LocalFileError::LibraryUnavailable(folders.library));
+        }
+        if !path_inside_library(&path, &folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
-        if !path.is_file() {
-            return Err(LocalFileError::NoFile(path.display().to_string()));
+        if blocked_by_transfer(&row, position) {
+            return Err(LocalFileError::NotAllowed(
+                "the track is still downloading; cancel it first".into(),
+            ));
         }
         Ok(path)
     }
 
-    /// Removes a file and appends it to the delete log, for the apps holding the old path.
-    async fn delete_file_logged(&self, path: PathBuf, log: &Path) -> Result<(), LocalFileError> {
-        let delete_path = path.clone();
+    /// How many filed rows point at `path`, and how many of those belong to another release.
+    async fn filed_references(
+        &self,
+        path: &Path,
+        release: ReleaseId,
+    ) -> Result<(i64, i64), LocalFileError> {
+        let path = path.to_string_lossy().into_owned();
+        let (total, outside) = self
+            .read(move |conn| {
+                let row = conn.query_row(
+                    "SELECT COUNT(*), COALESCE(SUM(release_id <> ?2), 0)
+                     FROM tracks WHERE outcome = 'filed' AND filed_path = ?1",
+                    (path, release.0),
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                )?;
+                Ok::<_, StoreError>(row)
+            })
+            .await?;
+        Ok((total, outside))
+    }
+
+    /// Removes a file, without touching the delete log.
+    async fn remove_file(&self, path: &Path) -> Result<(), LocalFileError> {
+        let delete_path = path.to_path_buf();
         tokio::task::spawn_blocking(move || StdLibraryFs.remove_file(&delete_path))
             .await
             .map_err(|error| LocalFileError::Blocking(error.to_string()))?
-            .map_err(|error| LocalFileError::Tag {
+            .map_err(|error| LocalFileError::Delete {
                 path: path.display().to_string(),
                 error: error.to_string(),
             })?;
+        Ok(())
+    }
+
+    /// Appends a path to the delete log, for the apps holding it.
+    fn append_delete_log(&self, path: &Path, log: &Path) -> Result<(), LocalFileError> {
         let now = self.clock().now().0;
         crate::library::delete_log::append(
             log,
-            &[crate::library::delete_log::DeleteRow { at: now, path }],
+            &[crate::library::delete_log::DeleteRow {
+                at: now,
+                path: path.to_path_buf(),
+            }],
             0,
         )
         .map_err(|error| LocalFileError::Log {
@@ -366,8 +409,8 @@ impl App {
 
     /// Deletes one filed track's file, logs the path, and clears the filing so the track is missing again.
     ///
-    /// File first, state second: a failed delete leaves the release exactly as it was. A state write that fails
-    /// after the file is gone leaves a filed row pointing at a missing path, which the stale-file lane resolves.
+    /// The file is unlinked first; even if the log then fails the filing is still cleared, so a broken data folder
+    /// cannot leave the store pointing at a file that is already gone.
     pub async fn delete_filed_track(
         &self,
         release: ReleaseId,
@@ -375,8 +418,44 @@ impl App {
         log: &Path,
     ) -> Result<(), LocalFileError> {
         let path = self.filed_path(release, &position).await?;
-        self.delete_file_logged(path, log).await?;
-        self.clear_stale_filed(release, position).await
+        let (total, _) = self.filed_references(&path, release).await?;
+        if total > 1 {
+            return Err(LocalFileError::Referenced);
+        }
+        let deleted = path.is_file();
+        if deleted {
+            self.remove_file(&path).await?;
+        }
+        let log_error = deleted
+            .then(|| self.append_delete_log(&path, log).err())
+            .flatten();
+        let state = self
+            .handle(
+                release,
+                Input::FiledFilesDeleted {
+                    positions: vec![position],
+                },
+                Origin::User,
+            )
+            .await;
+        if let Err(error) = state {
+            let refused = handle_refusal(&error);
+            return Err(if deleted {
+                LocalFileError::Partial {
+                    deleted: 1,
+                    error: refused.to_string(),
+                }
+            } else {
+                refused
+            });
+        }
+        if let Some(error) = log_error {
+            return Err(LocalFileError::Partial {
+                deleted: 1,
+                error: error.to_string(),
+            });
+        }
+        Ok(())
     }
 
     /// Removes a row from the release. A filed track's file is deleted and logged first; a missing row is just dropped.
@@ -397,20 +476,60 @@ impl App {
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
+        let mut deleted = false;
+        let mut log_error = None;
         if let TrackOutcome::Filed { path, .. } = &track.outcome {
-            let path = PathBuf::from(path);
             let folders = folders.ok_or(LocalFileError::NoFolders)?;
-            if !path.starts_with(&folders.library) {
+            if !folders.library.is_dir() {
+                return Err(LocalFileError::LibraryUnavailable(folders.library));
+            }
+            let path = PathBuf::from(path);
+            if !path_inside_library(&path, &folders.library) {
                 return Err(LocalFileError::OutsideLibrary);
+            }
+            if blocked_by_transfer(&row, &position) {
+                return Err(LocalFileError::NotAllowed(
+                    "the track is still downloading; cancel it first".into(),
+                ));
+            }
+            let (total, _) = self.filed_references(&path, release).await?;
+            if total > 1 {
+                return Err(LocalFileError::Referenced);
             }
             // A filed row whose file already vanished is left to the stale-file path; the row still goes.
             if path.is_file() {
-                self.delete_file_logged(path, log).await?;
+                self.remove_file(&path).await?;
+                deleted = true;
+                log_error = self.append_delete_log(&path, log).err();
             }
         }
-        self.handle(release, Input::RemoveTrack { position }, Origin::User)
-            .await
-            .map_err(|error| LocalFileError::Refused(error.to_string()))?;
+        let state = self
+            .handle(
+                release,
+                Input::RemoveTrack {
+                    position,
+                    file: deleted,
+                },
+                Origin::User,
+            )
+            .await;
+        if let Err(error) = state {
+            let refused = handle_refusal(&error);
+            return Err(if deleted {
+                LocalFileError::Partial {
+                    deleted: 1,
+                    error: refused.to_string(),
+                }
+            } else {
+                refused
+            });
+        }
+        if let Some(error) = log_error {
+            return Err(LocalFileError::Partial {
+                deleted: 1,
+                error: error.to_string(),
+            });
+        }
         Ok(())
     }
 
@@ -429,8 +548,7 @@ impl App {
             })
             .await?;
         let row = row.ok_or(LocalFileError::UnknownRelease(release))?;
-        let folders = folders.ok_or(LocalFileError::NoFolders)?;
-        let mut filed: Vec<(Position, PathBuf)> = row
+        let filed: Vec<(Position, PathBuf)> = row
             .tracks
             .iter()
             .filter_map(|track| match &track.outcome {
@@ -440,19 +558,74 @@ impl App {
                 TrackOutcome::Missing => None,
             })
             .collect();
-        // Refuse the whole action before deleting anything if one path is outside the library root.
-        for (_, path) in &filed {
-            if !path.starts_with(&folders.library) {
+        if filed.is_empty() {
+            return Ok(0);
+        }
+        let folders = folders.ok_or(LocalFileError::NoFolders)?;
+        if !folders.library.is_dir() {
+            return Err(LocalFileError::LibraryUnavailable(folders.library));
+        }
+        // Refuse the whole action before deleting anything if one path is unsafe, referenced elsewhere, or busy.
+        for (position, path) in &filed {
+            if !path_inside_library(path, &folders.library) {
                 return Err(LocalFileError::OutsideLibrary);
             }
-        }
-        let mut deleted = 0_u32;
-        for (position, path) in filed.drain(..) {
-            if path.is_file() {
-                self.delete_file_logged(path, log).await?;
-                deleted = deleted.saturating_add(1);
+            if blocked_by_transfer(&row, position) {
+                return Err(LocalFileError::NotAllowed(
+                    "a track is still downloading; cancel it first".into(),
+                ));
             }
-            self.clear_stale_filed(release, position).await?;
+            let (_, outside) = self.filed_references(path, release).await?;
+            if outside > 0 {
+                return Err(LocalFileError::Referenced);
+            }
+        }
+        let mut cleared = Vec::new();
+        let mut deleted = 0_u32;
+        let mut first_error = None;
+        for (position, path) in filed {
+            if path.is_file() {
+                if let Err(error) = self.remove_file(&path).await {
+                    first_error = Some(error);
+                    break;
+                }
+                deleted = deleted.saturating_add(1);
+                if let Err(error) = self.append_delete_log(&path, log)
+                    && first_error.is_none()
+                {
+                    first_error = Some(error);
+                }
+            }
+            cleared.push(position);
+        }
+        if !cleared.is_empty()
+            && let Err(error) = self
+                .handle(
+                    release,
+                    Input::FiledFilesDeleted { positions: cleared },
+                    Origin::User,
+                )
+                .await
+        {
+            let refused = handle_refusal(&error);
+            return Err(if deleted > 0 {
+                LocalFileError::Partial {
+                    deleted,
+                    error: refused.to_string(),
+                }
+            } else {
+                refused
+            });
+        }
+        if let Some(error) = first_error {
+            return Err(if deleted > 0 {
+                LocalFileError::Partial {
+                    deleted,
+                    error: error.to_string(),
+                }
+            } else {
+                error
+            });
         }
         Ok(deleted)
     }
@@ -468,7 +641,7 @@ impl App {
             })
             .await?;
         let folders = folders.ok_or(LocalFileError::NoFolders)?;
-        if !path.starts_with(&folders.library) {
+        if !path_inside_library(&path, &folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
         if !path.is_file() {
@@ -496,5 +669,38 @@ impl App {
             error: error.to_string(),
         })?;
         Ok(())
+    }
+}
+
+/// Lexical containment first, then a resolved check for paths that exist: a stored `..` or a symlinked folder must
+/// not let a delete leave the library root.
+fn path_inside_library(path: &Path, root: &Path) -> bool {
+    if !path.starts_with(root) {
+        return false;
+    }
+    if !path.exists() {
+        // Nothing will be unlinked; clearing a filing for a vanished path is still safe.
+        return true;
+    }
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    path.canonicalize()
+        .is_ok_and(|resolved| resolved.starts_with(root))
+}
+
+/// A completed transfer that has not been filed yet still owns the track: its file job would run after ours.
+fn blocked_by_transfer(release: &Release, position: &Position) -> bool {
+    release.transfers.iter().any(|transfer| {
+        &transfer.track == position && !matches!(transfer.state, TransferState::Failed(_))
+    })
+}
+
+fn handle_refusal(error: &HandleError) -> LocalFileError {
+    match error {
+        HandleError::Rejected(_) => LocalFileError::NotAllowed(error.to_string()),
+        HandleError::UnknownRelease(_) | HandleError::Store(_) => {
+            LocalFileError::Refused(error.to_string())
+        }
     }
 }

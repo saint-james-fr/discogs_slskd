@@ -41,6 +41,7 @@ impl AttemptKind {
             | History::CatalogChanged
             | History::TrackWantedChanged { .. }
             | History::TrackRemoved { .. }
+            | History::FiledFilesDeleted { .. }
             | History::HuntStarted
             | History::HuntEnded
             | History::HuntStopped
@@ -170,7 +171,17 @@ fn line_of(entry: &History) -> String {
                 if *wanted { "wanted" } else { "unticked" }
             )
         }
-        History::TrackRemoved { position } => format!("removed {position:?}"),
+        History::TrackRemoved { position, file } => {
+            if *file {
+                format!("removed {position:?} (file deleted)")
+            } else {
+                format!("removed {position:?}")
+            }
+        }
+        History::FiledFilesDeleted { positions } => match positions.as_slice() {
+            [position] => format!("deleted file for {position:?}"),
+            positions => format!("deleted files for {} tracks", positions.len()),
+        },
         History::HuntStarted => "hunting".to_owned(),
         History::HuntEnded => "hunt ended".to_owned(),
         History::HuntStopped => "hunt stopped".to_owned(),

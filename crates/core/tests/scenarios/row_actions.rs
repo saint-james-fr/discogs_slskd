@@ -91,13 +91,23 @@ fn deleting_a_missing_track_is_refused_and_writes_nothing() {
 #[test]
 fn a_path_outside_the_library_is_refused() {
     let (mut w, id, _paths, log) = filed_world("The Noise Made By People", &["A1"], &[]);
+    let outside = w
+        .library_root()
+        .parent()
+        .expect("a parent")
+        .join("outside.flac");
+    fs::write(&outside, b"not the library's").expect("a real outside file");
     w.handle(
         id,
         Input::LocalFileFiled {
             position: position("A1"),
             file: FileId(9),
-            album_folder: "/etc".into(),
-            path: "/etc/passwd".into(),
+            album_folder: outside
+                .parent()
+                .expect("parent")
+                .to_string_lossy()
+                .into_owned(),
+            path: outside.to_string_lossy().into_owned(),
         },
         Origin::User,
     )
@@ -108,6 +118,95 @@ fn a_path_outside_the_library_is_refused() {
         .expect_err("a path outside the library is not the app's to delete");
 
     assert!(matches!(error, LocalFileError::OutsideLibrary));
+    assert!(outside.exists(), "the outside file is untouched");
+}
+
+#[test]
+fn a_dot_dot_path_that_escapes_the_library_is_refused() {
+    let (mut w, id, _paths, log) = filed_world("The Noise Made By People", &["A1"], &[]);
+    let outside = w
+        .library_root()
+        .parent()
+        .expect("a parent")
+        .join("escape.flac");
+    fs::write(&outside, b"not the library's").expect("a real outside file");
+    let escape = w.library_root().join("..").join("escape.flac");
+    w.handle(
+        id,
+        Input::LocalFileFiled {
+            position: position("A1"),
+            file: FileId(10),
+            album_folder: w.library_root().join("..").to_string_lossy().into_owned(),
+            path: escape.to_string_lossy().into_owned(),
+        },
+        Origin::User,
+    )
+    .expect("the filed row is stored");
+
+    let error = w
+        .block_on(w.app().delete_filed_track(id, position("A1"), &log))
+        .expect_err("a lexical escape is not inside the library");
+
+    assert!(matches!(error, LocalFileError::OutsideLibrary));
+    assert!(outside.exists(), "the escaped file is untouched");
+}
+
+#[test]
+fn a_path_referenced_by_another_release_is_refused() {
+    let (mut w, id, paths, log) = filed_world("Tender Buttons", &["A1"], &["A1"]);
+    let path = &paths[0].1;
+    let other = w.sync(&release(2002, "Broadcast - Haha Sound", &["A1"]));
+    w.handle(
+        other,
+        Input::LocalFileFiled {
+            position: position("A1"),
+            file: FileId(42),
+            album_folder: path
+                .parent()
+                .expect("parent")
+                .to_string_lossy()
+                .into_owned(),
+            path: path.to_string_lossy().into_owned(),
+        },
+        Origin::User,
+    )
+    .expect("the second release files the same path");
+
+    let error = w
+        .block_on(w.app().delete_filed_track(id, position("A1"), &log))
+        .expect_err("another release still points at the file");
+
+    assert!(matches!(error, LocalFileError::Referenced));
+    assert!(path.exists());
+}
+
+#[test]
+fn a_file_that_vanished_is_cleared_without_a_log_row() {
+    let (w, id, paths, log) = filed_world("Tender Buttons", &["A1"], &["A1"]);
+    fs::remove_file(&paths[0].1).expect("the file is gone before the app looks");
+
+    w.block_on(w.app().delete_filed_track(id, position("A1"), &log))
+        .expect("a vanished file is cleared, not an error");
+
+    assert!(!log.exists(), "there is nothing to log");
+    let view = w.view(id);
+    assert!(view.tracks.iter().all(|track| !track.outcome.is_filed()));
+}
+
+#[test]
+fn a_log_failure_still_clears_the_filing() {
+    let (w, id, paths, _log) = filed_world("Tender Buttons", &["A1"], &["A1"]);
+    let log_dir = w.library_root().join("delete-log-is-a-folder");
+    fs::create_dir(&log_dir).expect("a directory where the log should be");
+
+    let error = w
+        .block_on(w.app().delete_filed_track(id, position("A1"), &log_dir))
+        .expect_err("the log cannot be written");
+
+    assert!(matches!(error, LocalFileError::Partial { deleted: 1, .. }));
+    assert!(!paths[0].1.exists());
+    let view = w.view(id);
+    assert!(view.tracks.iter().all(|track| !track.outcome.is_filed()));
 }
 
 #[test]
@@ -156,4 +255,29 @@ fn a_filed_path_whose_file_vanished_is_still_removed() {
     .expect("the row is removed without touching a missing file");
 
     assert!(w.view(id).tracks.is_empty());
+}
+
+#[test]
+fn deleting_a_releases_files_clears_a_vanished_copy_without_logging_it() {
+    let (w, id, paths, log) = filed_world("Tender Buttons", &["A1", "A2"], &["A1", "A2"]);
+    fs::remove_file(&paths[1].1).expect("one file vanished before the action");
+
+    let deleted = w
+        .block_on(w.app().delete_release_files(id, &log))
+        .expect("the remaining file is deleted; the vanished one is cleared");
+
+    assert_eq!(deleted, 1);
+    assert!(!paths[0].1.exists());
+    let rows = fs::read_to_string(&log).expect("the delete log");
+    assert_eq!(
+        rows.lines().count(),
+        2,
+        "header plus one logged path: {rows}"
+    );
+    assert!(
+        w.view(id)
+            .tracks
+            .iter()
+            .all(|track| !track.outcome.is_filed())
+    );
 }

@@ -543,12 +543,16 @@ fn local_error(error: &LocalFileError) -> CommandError {
         | LocalFileError::Referenced
         | LocalFileError::OutsideLibrary
         | LocalFileError::NoFile(_)
-        | LocalFileError::NoFolders => CommandError::Invalid {
+        | LocalFileError::NoFolders
+        | LocalFileError::LibraryUnavailable(_)
+        | LocalFileError::NotAllowed(_) => CommandError::Invalid {
             message: error.to_string(),
         },
-        LocalFileError::Tag { .. }
+        LocalFileError::Delete { .. }
+        | LocalFileError::Tag { .. }
         | LocalFileError::Log { .. }
         | LocalFileError::Refused(_)
+        | LocalFileError::Partial { .. }
         | LocalFileError::Store(_)
         | LocalFileError::Blocking(_) => CommandError::Internal {
             message: error.to_string(),
