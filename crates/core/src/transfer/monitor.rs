@@ -5,13 +5,14 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use domain::{FailureReason, Input, PeerName, Timestamp, TransferId, TransferState, moves_on_at};
+use futures_util::future::join_all;
 
 use crate::App;
 use crate::jobs::Origin;
 use crate::jobs::queue::pending_request_transfers;
 use crate::release::store::{ActiveTransferRow, list_active_transfers};
 use crate::settings::read_settings;
-use crate::slskd::Slskd;
+use crate::slskd::{Slskd, SlskdError};
 use crate::store::StoreError;
 use tracing::warn;
 
@@ -28,6 +29,10 @@ const REQUEST_GIVE_UP: Duration = Duration::from_secs(90);
 /// keeps a request job that has not been claimed yet from looking lost.
 const MISSING_POLLS_BEFORE_LOST: u8 = 3;
 const MISSING_GRACE: Duration = Duration::from_secs(15);
+
+/// Transfer polls are independent HTTP reads. Awaiting them one at a time made a tick with hundreds of transfers
+/// take seconds; sixteen in flight keeps a tick close to its slowest request without flooding slskd.
+const POLL_CONCURRENCY: usize = 16;
 
 /// A transfer is one id on one peer: failover reuses the id, so the peer is part of what the monitor remembers.
 type TransferKey = (TransferId, PeerName);
@@ -104,7 +109,10 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
     let now = app.clock().now();
     let mut updates = 0;
     let mut active: HashSet<TransferKey> = HashSet::new();
-    for row in actives {
+    // The rows that still need slskd's answer, in the order they will be applied. Timeouts are settled first
+    // because they cost a cancel call; every other row is one independent poll.
+    let mut polls: Vec<(&ActiveTransferRow, TransferKey, bool, Timestamp)> = Vec::new();
+    for row in &actives {
         let key: TransferKey = (row.id.clone(), row.peer.clone());
         active.insert(key.clone());
         let seen = memory(app).seen_at(&key, now);
@@ -115,7 +123,7 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             && !awaiting
             && now >= seen.plus(REQUEST_GIVE_UP)
         {
-            if give_up(app, slskd, &row, FailureReason::QueueTimeout, origin).await {
+            if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
             }
             memory(app).forget(&key);
@@ -126,13 +134,28 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
         if let TransferState::QueuedAtPeer { since } = row.state
             && now >= moves_on_at(since, wait_ms)
         {
-            if give_up(app, slskd, &row, FailureReason::QueueTimeout, origin).await {
+            if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
             }
             memory(app).forget(&key);
             continue;
         }
-        match slskd.poll_transfer(&row.id).await {
+        polls.push((row, key, awaiting, seen));
+    }
+    // Waves of at most `POLL_CONCURRENCY`, each wave overlapped and joined in order. No closure over the rows:
+    // a `Map` iterator whose future borrows its item is not general enough over the lifetime once the monitor's
+    // own future is boxed and spawned (the daemon does that).
+    let mut answers: Vec<Result<Option<TransferState>, SlskdError>> =
+        Vec::with_capacity(polls.len());
+    for wave in polls.chunks(POLL_CONCURRENCY) {
+        let mut futures = Vec::with_capacity(wave.len());
+        for poll in wave {
+            futures.push(poll_one(slskd, poll.0));
+        }
+        answers.extend(join_all(futures).await);
+    }
+    for ((row, key, awaiting, seen), answer) in polls.into_iter().zip(answers) {
+        match answer {
             Ok(Some(state)) => {
                 memory(app).clear_missing(&key);
                 // slskd's "queued" carries no clock; keep the start the store already holds so a poll is not read as
@@ -151,7 +174,7 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
                     .handle(
                         row.release_id,
                         Input::TransferObserved {
-                            transfer: row.id,
+                            transfer: transfer.clone(),
                             state,
                         },
                         origin,
@@ -174,7 +197,7 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             Ok(None) => {
                 let misses = memory(app).note_missing(&key);
                 if now >= seen.plus(MISSING_GRACE) && misses >= MISSING_POLLS_BEFORE_LOST {
-                    if give_up(app, slskd, &row, FailureReason::TransferLost, origin).await {
+                    if give_up(app, slskd, row, FailureReason::TransferLost, origin).await {
                         updates += 1;
                     }
                     memory(app).forget(&key);
@@ -199,6 +222,15 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             .await?;
     }
     Ok(updates)
+}
+
+/// One poll, named rather than an inline `async` block: a closure returning a future that borrows its argument is
+/// not general enough over the lifetime when the monitor's own future is boxed (the daemon does).
+async fn poll_one<S: Slskd>(
+    slskd: &S,
+    row: &ActiveTransferRow,
+) -> Result<Option<TransferState>, SlskdError> {
+    slskd.poll_transfer(&row.id).await
 }
 
 /// Stops the transfer at slskd and records why, which makes the track fail over to the next source. Returns whether
