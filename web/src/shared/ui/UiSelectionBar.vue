@@ -17,7 +17,9 @@ const emit = defineEmits<{
     <span class="actions">
       <slot />
     </span>
-    <UiButton variant="plain" size="sm" @click="emit('clear')">Clear</UiButton>
+    <UiButton variant="plain" size="sm" class="max-shell:min-h-(--size-tap)" @click="emit('clear')"
+      >Clear</UiButton
+    >
   </div>
 </template>
 

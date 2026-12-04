@@ -210,7 +210,7 @@ const clearHover = () => {
         <span v-if="variantCount > 1" class="variant-count">{{ String(variantCount) }} unique</span>
       </h3>
 
-      <div class="compare compare-discogs col-left">
+      <div class="compare compare-discogs col-left" :data-empty="hasDiscogs ? undefined : 'true'">
         <UiCover v-if="hasDiscogs" :url="catalogUrl" size="xl" alt="" />
         <p v-else class="compare-placeholder" role="status">No Discogs image for this release.</p>
       </div>
@@ -229,7 +229,7 @@ const clearHover = () => {
         {{
           hasOnDisk
             ? variantCount > 1
-              ? "Hover a thumb to preview."
+              ? "Tap or hover a thumb to preview."
               : "Preview unavailable."
             : "No art in filed tracks yet."
         }}
@@ -261,7 +261,10 @@ const clearHover = () => {
             :aria-label="`${sourceLabel(variant)} — select for apply`"
             @mouseenter="hovered = variant.fingerprint"
             @focus="hovered = variant.fingerprint"
-            @click="pickVariant(variant.fingerprint)"
+            @click="
+              hovered = variant.fingerprint;
+              pickVariant(variant.fingerprint);
+            "
           >
             <img
               :src="dataUrl(variant, false)"
@@ -272,7 +275,10 @@ const clearHover = () => {
               decoding="async"
             />
           </button>
-          <figcaption>{{ sourceLabel(variant) }}</figcaption>
+          <figcaption>
+            {{ sourceLabel(variant) }}
+            <span class="tile-size">{{ variant.width }}×{{ variant.height }}</span>
+          </figcaption>
         </figure>
       </div>
       <p v-else class="lane-detail lane-detail-files col-right lane-detail-spacer" aria-hidden="true">
@@ -435,11 +441,14 @@ h2 {
   grid-row: 4;
 }
 
-/* The two lanes sit inside the page, after the rail: ask the panel how much room it has, not the window. */
+/* The two lanes sit inside the page, after the rail: ask the panel how much room it has, not the window. Below that
+   width the lanes stop being columns and become two sections — Discogs, then the files — in DOM order of the story
+   (title, preview, detail, actions), not the desktop grid rows. */
 @container (width < 44rem) {
   .lanes {
     grid-template-columns: 1fr;
     grid-template-rows: repeat(8, auto);
+    gap: var(--space-sm) 0;
   }
 
   .divider {
@@ -451,10 +460,57 @@ h2 {
     grid-column: 1;
   }
 
+  .lane-title.col-left {
+    grid-row: 1;
+  }
+
+  .compare-discogs {
+    grid-row: 2;
+  }
+
+  .lane-detail-discogs {
+    grid-row: 3;
+  }
+
+  /* No catalog image: the note says it, the empty 182px frame would only push the files lane down. */
+  .compare-discogs[data-empty] {
+    display: none;
+  }
+
+  .lanes .lane-detail {
+    min-block-size: 0;
+  }
+
   .lane-title.col-right {
+    grid-row: 4;
     margin-block-start: var(--space-md);
     padding-block-start: var(--space-md);
     border-block-start: var(--border-hairline) solid var(--color-hairline);
+  }
+
+  .peek.col-right {
+    grid-row: 5;
+  }
+
+  .lane-detail-files.col-right {
+    grid-row: 6;
+  }
+
+  .lane-action.col-left {
+    grid-row: 7;
+  }
+
+  .lane-action.col-right {
+    grid-row: 8;
+  }
+
+  /* One full-width verb per section, so the compare ends in a clear action. */
+  .lane-action {
+    display: grid;
+  }
+
+  .lane-action .action {
+    inline-size: 100%;
   }
 }
 
@@ -547,6 +603,12 @@ h2 {
   font-size: var(--font-size-caption);
   color: var(--color-fg-3);
   text-align: center;
+}
+
+.tile-size {
+  display: block;
+  color: var(--color-fg-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .thumb {

@@ -150,6 +150,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
             <UiButton
               size="sm"
               variant="plain"
+              class="max-shell:min-h-(--size-tap)"
               :disabled="cancel.isPending.value"
               @click.prevent.stop="cancel.mutate(line)"
               >Cancel</UiButton

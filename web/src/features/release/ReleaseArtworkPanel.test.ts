@@ -93,7 +93,7 @@ it("shows balanced lanes, hover hint, and thumb selection", async () => {
   const useSelected = screen.getByRole("button", { name: "Use selected cover" });
   expect(useSelected.hasAttribute("disabled")).toBe(true);
 
-  expect(screen.getByText("Hover a thumb to preview.")).toBeTruthy();
+  expect(screen.getByText("Tap or hover a thumb to preview.")).toBeTruthy();
 
   const thumbs = screen.getAllByRole("button", { name: / select for apply$/ });
   const first = thumbs.at(0);

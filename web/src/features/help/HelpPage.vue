@@ -364,6 +364,11 @@ const filteredEntries = computed(() => {
     align-items: stretch;
   }
 
+  .topic-chip {
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
+  }
+
   .search-input {
     margin-inline-start: 0;
     max-width: none;

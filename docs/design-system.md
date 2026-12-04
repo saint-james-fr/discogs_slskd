@@ -156,10 +156,12 @@ trailing edge. Below it:
 - **Bottom chrome** stacks: the transfer strip spans the window, the selection bar floats above it, both padded by
   the safe-area insets. The page content reserves their height.
 - **Touch targets** are `--size-tap` (44px) through the primitives: buttons, icon buttons, nav items, tabs, fields,
-  selects and segments.
+  selects, segments, checkbox rows, switches, sliders and the source matrix's cells.
 
 Content belonging to neither width uses a container query instead of a window width: the release tracklist scrolls its
-six columns when its own box is narrower than 44rem, and the artwork lanes go one-column when the panel is narrower.
+six columns when its own box is narrower than 44rem, and the artwork compare stops being two lanes when the panel is
+narrower. There, the lanes stack (Discogs, then the files), a thumb is tapped to preview and select it, and each
+variant names its pixel size — a phone cannot hover, so the tap does what hover does on the desktop.
 
 ### Page header
 
