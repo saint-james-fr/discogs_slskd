@@ -144,6 +144,10 @@ pub enum History {
     StaleFileCleared {
         position: Position,
     },
+    /// The user removed this row from the release; the tracklist no longer lists it.
+    TrackRemoved {
+        position: Position,
+    },
     /// The user asked for a track search now, skipping its wait (P8).
     SearchForced {
         position: Position,
@@ -177,6 +181,8 @@ pub enum Rejected {
     NothingToHunt,
     #[error("track {0:?} is not wanted")]
     TrackNotWanted(Position),
+    #[error("track {0:?} still has an active transfer")]
+    TrackTransferring(Position),
     #[error("sync for Discogs release {got:?} sent to release linked to {expected:?}")]
     DiscogsMismatch { expected: DiscogsId, got: DiscogsId },
     #[error("tracklist has position {0:?} twice")]

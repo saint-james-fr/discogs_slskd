@@ -141,6 +141,7 @@ fn table_test_for(input: &Input) -> fn() {
         Input::TracklistReplaced { .. } => {
             a_tracklist_refresh_carries_a_filed_file_to_its_new_position
         }
+        Input::RemoveTrack { .. } => removing_a_row_drops_it_and_its_queued_search,
     }
 }
 
@@ -215,10 +216,86 @@ fn every_input_variant_has_a_table_test() {
             position: "1".into(),
         },
         Input::TracklistReplaced(Box::new(fetched(&["A1"]))),
+        Input::RemoveTrack {
+            position: "A1".into(),
+        },
     ];
     for input in &inputs {
         table_test_for(input)();
     }
+}
+
+#[test]
+fn removing_a_row_drops_it_and_its_queued_search() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .filed("A1", FileId(7))
+        .source("keeper", &["A2"])
+        .build()
+        .unwrap();
+    let decision = decide(
+        &release,
+        Input::RemoveTrack {
+            position: "A2".into(),
+        },
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert_eq!(decision.release.tracks.len(), 1);
+    assert_eq!(decision.release.tracks[0].position, Position("A1".into()));
+    assert!(decision.withdraw.contains(&JobPayload::TrackSearch {
+        release: ReleaseId(1),
+        track: "A2".into(),
+    }));
+    assert_eq!(
+        decision.history,
+        [History::TrackRemoved {
+            position: "A2".into(),
+        }]
+    );
+    assert_eq!(decision.release.check_invariants(), Ok(()));
+}
+
+#[test]
+fn removing_the_last_wanted_missing_track_ends_the_hunt() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .filed("A1", FileId(7))
+        .hunting(Timestamp(1))
+        .build()
+        .unwrap();
+    let decision = decide(
+        &release,
+        Input::RemoveTrack {
+            position: "A2".into(),
+        },
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert!(!decision.release.is_hunting());
+    assert!(decision.history.contains(&History::HuntEnded));
+}
+
+#[test]
+fn a_running_transfer_keeps_its_row() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .transfer("t1", "A2", "peer", TransferState::InProgress { bytes: 10 })
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        decide(
+            &release,
+            Input::RemoveTrack {
+                position: "A2".into(),
+            },
+            &now_ctx(),
+        ),
+        Err(Rejected::TrackTransferring("A2".into()))
+    );
 }
 
 #[test]
