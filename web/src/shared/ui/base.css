@@ -20,8 +20,30 @@ body {
 }
 
 /* The narrow navigation drawer is modal: the page behind its scrim must not scroll under the finger. */
-body:has(.shell[data-nav-open]) {
-  overflow: hidden;
+@media (width < 56.25rem) {
+  body:has(.shell[data-nav-open]) {
+    overflow: hidden;
+  }
+
+  /* A horizontal strip that scrolls sideways fades the edge that continues. `useScrollEdges` sets the data attributes;
+     the fade itself is one rule, so tabs and the settings subnav cannot drift apart. */
+  [data-scroll-start] {
+    mask-image: linear-gradient(to right, transparent, currentcolor var(--space-lg));
+  }
+
+  [data-scroll-end] {
+    mask-image: linear-gradient(to left, transparent, currentcolor var(--space-lg));
+  }
+
+  [data-scroll-start][data-scroll-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      currentcolor var(--space-lg),
+      currentcolor calc(100% - var(--space-lg)),
+      transparent
+    );
+  }
 }
 
 h1,

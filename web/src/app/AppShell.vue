@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
@@ -18,6 +18,7 @@ import { ensureMaintenanceOpListener } from "@/features/library/maintenance-op-s
 import { listLink } from "./list-memory";
 import { appInfoQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
+import { useShellDrawer } from "./use-shell-drawer";
 
 ensureMaintenanceOpListener();
 
@@ -150,79 +151,36 @@ const SECTION: Readonly<Record<string, string>> = {
 
 const section = computed(() => SECTION[String(route.name)] ?? "darksoulseek");
 
-/**
- * The narrow layout's navigation: off-canvas from the start edge, behind a scrim, closed on Escape, on a scrim tap and
- * on every route change. Desktop never sees it — the rail is in the flow and the toggle is hidden — so the open state
- * is only meaningful below the shell breakpoint.
- */
-const navOpen = ref(false);
-const rail = ref<HTMLElement | null>(null);
-let navOpener: HTMLElement | null = null;
-
-/** Visible, tabbable controls in the drawer; the first takes focus so the trap starts inside it. */
-const drawerFocusables = () =>
-  Array.from(
-    rail.value?.querySelectorAll<HTMLElement>(
-      "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])",
-    ) ?? [],
-  ).filter((element) => element.offsetParent !== null);
-
-const openNav = async () => {
-  navOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  navOpen.value = true;
-  await nextTick();
-  drawerFocusables()[0]?.focus();
-};
-
-const closeNav = () => {
-  if (!navOpen.value) {
-    return;
-  }
-  navOpen.value = false;
-  navOpener?.focus();
-  navOpener = null;
-};
-
-/** The palette is a sheet of its own: the drawer closes first, so the two layers never share a screen. */
-const openSearch = () => {
-  navOpen.value = false;
-  navOpener = null;
-  paletteOpen.value = true;
-};
+const {
+  open: navOpen,
+  rail,
+  openDrawer,
+  close: closeNav,
+  closeWithoutFocus: closeNavWithoutFocus,
+  onKeydown: onDrawerKeydown,
+} = useShellDrawer();
 
 /** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
 const paletteOpen = ref(false);
+
+/** The palette is a sheet of its own: the drawer closes first, so the two layers never share a screen. */
+const openSearch = () => {
+  closeNavWithoutFocus();
+  paletteOpen.value = true;
+};
 
 /** Leaving a page closes the drawer without pulling focus back into the page it just left, and the palette with it. */
 watch(
   () => route.fullPath,
   () => {
-    navOpen.value = false;
-    navOpener = null;
+    closeNavWithoutFocus();
     paletteOpen.value = false;
   },
 );
 
 const onKeydown = (event: KeyboardEvent) => {
-  if (navOpen.value && event.key === "Escape") {
-    event.preventDefault();
-    closeNav();
-    return;
-  }
-  // A drawer is modal while it is open: Tab wraps inside it instead of walking into the page behind the scrim.
-  if (navOpen.value && event.key === "Tab") {
-    const items = drawerFocusables();
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (first !== undefined && last !== undefined) {
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
+  // Escape and Tab belong to the open drawer; every other shortcut keeps working from the page.
+  if (onDrawerKeydown(event)) {
     return;
   }
   // `code`, not `key`: K is the same physical key on every layout.
@@ -260,7 +218,7 @@ onBeforeUnmount(() => {
         label="Open navigation"
         aria-controls="main-nav"
         :aria-expanded="navOpen ? 'true' : 'false'"
-        @click="void openNav()"
+        @click="void openDrawer()"
       />
       <span class="topbar-title" data-tauri-drag-region>{{ section }}</span>
       <UiIconButton icon="search" label="Search releases and tracks" @click="openSearch" />
