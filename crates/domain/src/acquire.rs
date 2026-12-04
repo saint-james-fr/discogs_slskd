@@ -1,14 +1,16 @@
 //! Queueing downloads from ranked sources and reacting to transfer observations (M3-U1).
 
-use std::time::Duration;
-
 use std::collections::HashSet;
+
+mod signal;
+
+use signal::{marks_source_rejected, peer_signals_for_failure};
 
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
-use crate::peer::{PeerFilters, PeerSignal};
-use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
+use crate::peer::PeerFilters;
+use crate::release::{Release, TrackOutcome, Transfer, TransferState};
 use crate::search::{RankRules, rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, TransferId};
@@ -572,41 +574,6 @@ fn source_holds_file(
         }
     }
     false
-}
-
-fn marks_source_rejected(reason: FailureReason) -> bool {
-    reason.should_failover()
-        && !matches!(
-            reason,
-            FailureReason::PeerOffline | FailureReason::PeerRefusedNonSharer
-        )
-}
-
-fn peer_signals_for_failure(
-    reason: FailureReason,
-    peer: &PeerName,
-    ctx: &Context,
-) -> Vec<PeerSignal> {
-    match reason {
-        FailureReason::PeerOffline => vec![PeerSignal::OfflineSkip {
-            peer: peer.clone(),
-            window_ms: ctx.offline_skip_window_ms,
-        }],
-        FailureReason::PeerRefusedNonSharer => vec![PeerSignal::NonSharerRefusal {
-            peer: peer.clone(),
-            until: ctx
-                .now
-                .plus(Duration::from_millis(ctx.non_sharer_memory_ms)),
-        }],
-        // S7: the peer let the queue wait run out. Remembered so it ranks lower next time (row 9.2's ladder feeds it).
-        FailureReason::QueueTimeout => vec![PeerSignal::QueueExpired { peer: peer.clone() }],
-        FailureReason::PeerRefused
-        | FailureReason::Stalled
-        | FailureReason::TransferLost
-        | FailureReason::SizeCheckFailed
-        | FailureReason::LibraryWrite
-        | FailureReason::EngineUnreachable => Vec::new(),
-    }
 }
 
 /// slskd or the monitor reported a new transfer state.
