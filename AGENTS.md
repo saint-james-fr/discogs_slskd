@@ -25,6 +25,10 @@ just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev
 #   --scratch-db        temp dir, gone on exit (agents)
 #   --scratch-library   temp music folders (pair with --scratch-db for agents)
 #   --fresh-db          empty migrated store (onboarding)
+#
+# Dev never signs slskd in with the live Soulseek account. Put DSS_DEV_SOULSEEK_USER / DSS_DEV_SOULSEEK_PASS in a
+# gitignored .dev.env for a dev account; without one, slskd starts disconnected. Seeded dev stores are stripped of the
+# live credentials, and naming the live account is refused.
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
 just verify-release # check + corpus + release benches + contract + release-symbols + advisories
