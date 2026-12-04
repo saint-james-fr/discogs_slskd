@@ -10,7 +10,7 @@ use domain::{
 use rusqlite::Connection;
 
 use super::columns::failure_to_sql;
-use super::store::load_releases;
+use super::store::{LOAD_BATCH, load_releases_batch};
 use crate::peers::{read_peer_filters, store_now};
 use crate::settings::read_ranking;
 use crate::store::StoreError;
@@ -52,15 +52,18 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
     let ranking = read_ranking(conn)?;
     let peers = read_peer_filters(conn, now)?;
     // Only releases with a wanted track missing can ask for anything, and each clause below is the necessary half
-    // of one lane's test. A release with no source, nothing filed, no spent retry and no failed search cannot be in
-    // a lane, so a library's never-hunted backlog never reaches the loader.
+    // of one lane's test. Every clause reads the tables, never a stored rollup: a store the doctor wants repaired
+    // must not silently hide a lane. A release with no source, nothing filed, no spent retry and no failed search
+    // cannot be in a lane, so a library's never-hunted backlog never reaches the loader.
     let ids: Vec<ReleaseId> = conn
         .prepare_cached(
             "SELECT id FROM releases r
-             WHERE (r.wanted_missing_count > 0 OR r.status = 'failed')
+             WHERE EXISTS (SELECT 1 FROM tracks t
+                           WHERE t.release_id = r.id AND t.wanted AND t.outcome = 'missing')
                AND (
-                 r.source_count > 0
-                 OR r.filed_count > 0
+                 EXISTS (SELECT 1 FROM sources s WHERE s.release_id = r.id)
+                 OR EXISTS (SELECT 1 FROM tracks t
+                            WHERE t.release_id = r.id AND t.outcome = 'filed')
                  OR EXISTS (SELECT 1 FROM transfers t
                             WHERE t.release_id = r.id AND t.state = 'failed' AND t.failure = ?1)
                  OR EXISTS (SELECT 1 FROM tracks t
@@ -83,9 +86,6 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
         )?
         .collect::<Result<_, _>>()?;
 
-    // One load for the whole list: these are the releases the page shows, and one query each is what made a
-    // download burst saturate the read pool.
-    let releases = load_releases(conn, &ids)?;
     // A search that could not run leaves a failed job, and that is the only record that says so: the release's
     // `last_search` says nothing about a search that never finished.
     let search_failed: HashSet<ReleaseId> = conn
@@ -95,26 +95,46 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
         )?
         .query_map([], |row| Ok(ReleaseId(row.get(0)?)))?
         .collect::<Result<_, _>>()?;
+    // One load per batch, not one per release and not the whole library at once: the scan can cover a large
+    // share of a library, and the page only keeps the releases that actually ask for something.
     let mut entries = Vec::new();
-    for id in ids {
-        let Some(release) = releases.get(&id) else {
-            continue;
-        };
-        let ranked = rank_sources(release, ranking, &peers);
-        let release_lanes = lanes(release, &ranked, search_failed.contains(&id));
-        if release_lanes.is_empty() {
-            continue;
+    for batch in ids.chunks(LOAD_BATCH) {
+        let releases = load_releases_batch(conn, batch)?;
+        for id in batch {
+            let Some(release) = releases.get(id) else {
+                continue;
+            };
+            let ranked = rank_sources(release, ranking, &peers);
+            let release_lanes = lanes(release, &ranked, search_failed.contains(id));
+            if release_lanes.is_empty() {
+                continue;
+            }
+            entries.push(NeedsYouEntry {
+                release: *id,
+                artist: release.catalog.artist.clone(),
+                title: release.catalog.title.clone(),
+                thumb_url: release.catalog.thumb_url.clone(),
+                last_searched_at: release.last_search.as_ref().map(|search| search.at),
+                lanes: release_lanes,
+            });
         }
-        entries.push(NeedsYouEntry {
-            release: id,
-            artist: release.catalog.artist.clone(),
-            title: release.catalog.title.clone(),
-            thumb_url: release.catalog.thumb_url.clone(),
-            last_searched_at: release.last_search.as_ref().map(|search| search.at),
-            lanes: release_lanes,
-        });
     }
     Ok(entries)
+}
+
+/// One computed Needs you view: the badge and the entries, from the same scan. The app caches this for a moment so
+/// that every release notice does not recompute a library-sized answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub entries: Vec<NeedsYouEntry>,
+    pub badge: u32,
+}
+
+/// The entries and the badge in one scan. `needs_you` plus `counts`, for the cache.
+pub fn snapshot(conn: &Connection) -> Result<Snapshot, StoreError> {
+    let entries = needs_you(conn)?;
+    let badge = counts(&entries).badge;
+    Ok(Snapshot { entries, badge })
 }
 
 /// The badge counts, from the same entries the page lists.
