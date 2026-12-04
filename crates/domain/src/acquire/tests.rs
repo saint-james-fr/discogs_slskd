@@ -470,6 +470,35 @@ pub(crate) fn a_local_file_filing_marks_the_track() {
 }
 
 #[test]
+pub(crate) fn a_partly_filed_album_still_asks_for_its_cover() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2"])
+        .transfer("1:1", "1", "keeper", TransferState::Completed)
+        .build()
+        .unwrap();
+    let decision = decide(
+        &release,
+        Input::TrackFiled {
+            transfer: TransferId("1:1".into()),
+            position: Position("1".into()),
+            file: FileId(42),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Track 1.flac".into(),
+        },
+        &ctx(),
+    )
+    .unwrap();
+    assert_eq!(
+        decision.jobs,
+        [JobPayload::CoverArt {
+            release: ReleaseId(1)
+        }],
+        "the folder gets its cover as soon as it holds a file, not only when the last track lands: a track stuck \
+         behind a retry must not leave the album artless"
+    );
+}
+
+#[test]
 pub(crate) fn a_rename_only_changes_the_filed_path() {
     let release = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["1"])

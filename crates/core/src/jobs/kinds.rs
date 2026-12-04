@@ -6,7 +6,8 @@ use domain::{JobPayload, ReleaseId};
 pub(super) struct JobMeta {
     /// One of `SLOT_GROUPS`: jobs in a group share its concurrent runs.
     pub(super) slot_group: &'static str,
-    /// Jobs sharing a key never run at the same time. Order on slskd, never state correctness.
+    /// Jobs sharing a key never run at the same time: one release asks slskd for its files one at a time, and its
+    /// tag writer and cover pass take the same release-files lock so neither rewrites a file under the other.
     pub(super) serial_key: Option<String>,
     /// Enqueuing work that is already queued or running is a no-op. Intent that changes while a copy runs is
     /// not lost: the job reports its result through `handle`, which decides against the state at that time.
@@ -116,13 +117,19 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
         },
         JobPayload::CoverArt { release } => JobMeta {
             slot_group: FILE,
-            serial_key: Some(format!("cover:{}", release.0)),
+            // A folder pass reads and rewrites every file in the folder, so it shares the release's file lock
+            // with `FileTrack`: a pass never lands on a file another job is still tagging.
+            serial_key: Some(format!("release-files:{}", release.0)),
             dedupe_key: Some(format!("cover-art:{}", release.0)),
             max_attempts: 3,
         },
-        JobPayload::FileTrack { transfer, .. } => JobMeta {
+        JobPayload::FileTrack {
+            release, transfer, ..
+        } => JobMeta {
             slot_group: TRANSFER,
-            serial_key: Some(format!("transfer:{}", transfer.0)),
+            // One release's files are tagged one at a time (the same lock the cover pass takes), so a cover pass
+            // that runs between two filings cannot race the tag writer.
+            serial_key: Some(format!("release-files:{}", release.0)),
             dedupe_key: Some(format!("file-track:{}", transfer.0)),
             max_attempts: 5,
         },
@@ -180,6 +187,9 @@ mod tests {
                 position: "1".into(),
                 remote_path: String::new(),
             },
+            JobPayload::CoverArt {
+                release: ReleaseId(1),
+            },
             JobPayload::DiscogsSync { full: true },
         ];
         for payload in &payloads {
@@ -189,5 +199,31 @@ mod tests {
                 "{payload:?} uses unknown slot group {group}"
             );
         }
+    }
+
+    #[test]
+    fn the_cover_pass_and_filing_share_one_release_lock() {
+        let file = JobPayload::FileTrack {
+            release: ReleaseId(7),
+            transfer: domain::TransferId("t1".into()),
+            position: "1".into(),
+            remote_path: String::new(),
+        };
+        let cover = JobPayload::CoverArt {
+            release: ReleaseId(7),
+        };
+        assert_eq!(
+            meta(&file).serial_key,
+            Some("release-files:7".to_owned()),
+            "a cover pass reads and rewrites every file: it must wait for the release's tag writer"
+        );
+        assert_eq!(meta(&file).serial_key, meta(&cover).serial_key);
+        assert_ne!(
+            meta(&cover).serial_key,
+            meta(&JobPayload::CoverArt {
+                release: ReleaseId(8)
+            })
+            .serial_key
+        );
     }
 }
