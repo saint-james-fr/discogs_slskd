@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMutation, useQuery } from "@tanstack/vue-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
 import { releaseKeys } from "@/app/queries";
@@ -11,6 +11,7 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
 import { DEFAULT_FILTERS, listRequest } from "./library-url";
+import { queueOptimistically } from "./optimistic-download";
 import { isAllGreen, rowMeta, rowState } from "./row-text";
 import TrackProgressBar from "./TrackProgressBar.vue";
 
@@ -73,12 +74,21 @@ const tabs = computed((): TabItem[] => {
 });
 
 /** Queue every missing track's best above-floor source. The all-green tab's one verb. */
-const acting = ref<number | null>(null);
+const client = useQueryClient();
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
+const downloadError = ref<string | null>(null);
 
 const download = (release: ReleaseRow) => {
-  acting.value = release.id;
-  downloadOne.mutate(release.id, { onSettled: () => (acting.value = null) });
+  downloadError.value = null;
+  // The row turns Downloading in this frame: the command commits that same state before it answers.
+  queueOptimistically(client, release.id);
+  downloadOne.mutate(release.id, {
+    onError: (error) => {
+      // A refusal changes nothing on the backend, so ask for the truth instead of guessing at a rollback.
+      void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+      downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
+    },
+  });
 };
 
 const emptyTitle = computed(() => {
@@ -154,7 +164,6 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_
           :state-tone="rowState(release).tone"
           :action="current === 'all_green' ? 'Download' : undefined"
           :action-variant="'primary'"
-          :action-disabled="acting === release.id"
           :reveal-action="current === 'all_green'"
           :class="rowGrid"
           @action="download(release)"
@@ -170,5 +179,6 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_
         </UiListRow>
       </li>
     </ul>
+    <p v-if="downloadError" class="error" role="alert">{{ downloadError }}</p>
   </section>
 </template>

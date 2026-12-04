@@ -36,6 +36,7 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
       // A release's state change is what makes a Needs you lane appear or clear. The queue is claimed and
       // finished alongside release changes, so its page reads the same notice instead of polling.
       const keys: QueryKey[] = [
+        releaseKeys.lists(),
         releaseKeys.detail(notice.release),
         needsYouQuery.queryKey,
         jobsQuery.queryKey,
@@ -66,25 +67,58 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
   }
 };
 
-/** Listens for notices for the app's lifetime. Returns the unlisten function. */
-export const bridgeNotices = (client: QueryClient, router?: Router) => {
-  let listScheduled = false;
+/** A burst of notices waits this long after its last one before the app refetches. */
+const SETTLE_MS = 200;
+/** A stream that never pauses still refreshes: a trailing timer must not starve behind a continuous download. */
+const MAX_WAIT_MS = 800;
 
-  const scheduleListInvalidation = () => {
-    if (listScheduled) {
+const keyId = (key: QueryKey): string => JSON.stringify(key);
+
+/** What a window of notices left to refresh: the keys, or "everything" after a lost notice. */
+type Pending = { keys: Map<string, QueryKey>; everything: boolean };
+
+/**
+ * Listens for notices for the app's lifetime. Returns the unlisten function.
+ *
+ * A download burst emits a release change per queued file, and every change touches Needs you, the list and the
+ * queue. Refetching each one saturates the read pool, so notices are coalesced into one refresh per window; the
+ * page's own optimistic update covers the gap. A lost notice still invalidates everything immediately.
+ */
+export const bridgeNotices = (client: QueryClient, router?: Router) => {
+  let pending: Pending = { keys: new Map(), everything: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let burstStartedAt = 0;
+
+  const flush = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    const { keys, everything } = pending;
+    pending = { keys: new Map(), everything: false };
+    burstStartedAt = 0;
+    if (everything) {
+      void client.invalidateQueries({ queryKey: [] });
       return;
     }
-    listScheduled = true;
-    setTimeout(() => {
-      listScheduled = false;
-      void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-    }, 0);
+    for (const queryKey of keys.values()) {
+      void client.invalidateQueries({ queryKey });
+    }
+  };
+
+  const schedule = (queryKey: QueryKey) => {
+    pending.keys.set(keyId(queryKey), queryKey);
+    const now = Date.now();
+    if (burstStartedAt === 0) {
+      burstStartedAt = now;
+    }
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(flush, now - burstStartedAt >= MAX_WAIT_MS ? 0 : SETTLE_MS);
   };
 
   return events.notice.listen(({ payload }) => {
-    if (payload.kind === "release_changed") {
-      scheduleListInvalidation();
-    }
     if (payload.kind === "show_page") {
       const destination = menuDestination(payload.page);
       if (destination && router) {
@@ -92,8 +126,13 @@ export const bridgeNotices = (client: QueryClient, router?: Router) => {
       }
       return;
     }
+    if (payload.kind === "invalidate_all") {
+      pending.everything = true;
+      flush();
+      return;
+    }
     for (const queryKey of invalidatedBy(payload)) {
-      void client.invalidateQueries({ queryKey });
+      schedule(queryKey);
     }
   });
 };

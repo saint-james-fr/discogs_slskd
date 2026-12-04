@@ -102,3 +102,36 @@ it("puts the all-green candidates under the second tab, one hover-click from a d
   await userEvent.click(screen.getByRole("button", { name: "Download" }));
   expect(downloadBest).toHaveBeenCalledWith({ releaseId: 1 });
 });
+
+it("acknowledges a download before the command answers, and puts the row back when it fails", async () => {
+  let fail: (error: unknown) => void = () => undefined;
+  const answer = new Promise<null>((_, reject) => {
+    fail = reject;
+  });
+  const candidates = page([
+    row({
+      id: 1,
+      title: "Tender Buttons",
+      status: "candidates_found",
+      progress: { filed: 1, found: 4, downloading: 0, remaining: 0, unwanted: 0 },
+    }),
+  ]);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => candidates,
+    downloadBest: () => answer,
+  });
+  await renderApp("/hunts/all_green");
+
+  const button = await screen.findByRole("button", { name: "Download" });
+  await userEvent.click(button);
+
+  // The click lands in the cache: the row is Downloading and gone from All green before the command answers.
+  expect(screen.queryByRole("link", { name: /Tender Buttons/ })).toBeNull();
+  expect(await screen.findByRole("heading", { name: "Nothing is all green" })).toBeTruthy();
+
+  fail(new Error("No source is holding that album any more."));
+
+  expect(await screen.findByText(/Could not download Broadcast — Tender Buttons/)).toBeTruthy();
+  expect(await screen.findByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
+});

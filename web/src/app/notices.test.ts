@@ -16,6 +16,8 @@ const queryKeyOf = (options: unknown): unknown => {
   return Reflect.get(options, "queryKey");
 };
 
+const keyIdOf = (options: unknown): string => JSON.stringify(queryKeyOf(options));
+
 const listInvalidateFilter = (options: unknown): boolean => {
   const queryKey = queryKeyOf(options);
   return (
@@ -76,7 +78,7 @@ it("a ranking notice asks for the open release page again, not the list", async 
   expect(listReads).toBe(listReadsAfterLoad);
 });
 
-it("release notices invalidate the library list once per tick, not once per release", async () => {
+it("a burst of release notices costs one refresh, not one per release", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
   await screen.findByRole("heading", { name: "Collection" });
@@ -84,15 +86,32 @@ it("release notices invalidate the library list once per tick, not once per rele
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
 
-  await events.notice.emit({ kind: "release_changed", release: 1 });
-  await events.notice.emit({ kind: "release_changed", release: 2 });
-  await events.notice.emit({ kind: "release_changed", release: 3 });
+  for (const release of [1, 2, 3]) {
+    await events.notice.emit({ kind: "release_changed", release });
+  }
 
   await waitFor(() => {
     const listInvalidations = invalidate.mock.calls.filter(([options]) => listInvalidateFilter(options));
     expect(listInvalidations).toHaveLength(1);
+    const needsYouInvalidations = invalidate.mock.calls.filter(
+      ([options]) => keyIdOf(options) === JSON.stringify(["needs-you"]),
+    );
+    expect(needsYouInvalidations).toHaveLength(1);
   });
   expect(invalidate.mock.calls.filter(([options]) => releaseInvalidateFilter(options)).length).toBe(4);
+});
+
+it("a lost notice refreshes everything at once instead of waiting for the window", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { queryClient } = await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  invalidate.mockClear();
+
+  await events.notice.emit({ kind: "invalidate_all" });
+
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
 });
 
 it("library_disk release notice invalidates on-disk artwork", async () => {
