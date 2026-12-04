@@ -1,6 +1,8 @@
 //! Sources, the last search and the query memory: what searches leave on a release. Sources change as a whole
 //! (a release search replaces them, a track search adds some), so a change rewrites them all.
 
+use std::collections::HashMap;
+
 use domain::{
     FoundBy, LastSearch, PeerName, Position, QueryMemory, Release, ReleaseId, Source, SourceFile,
     Timestamp,
@@ -59,6 +61,7 @@ pub(super) fn memory_from_sql(
     .transpose()
 }
 
+#[derive(Default)]
 pub(super) struct SearchState {
     pub(super) last_search: Option<LastSearch>,
     pub(super) query_memory: Option<QueryMemory>,
@@ -83,11 +86,41 @@ pub(super) fn load_search_state(
         )
         .optional()?;
     let Some((memory, at, query, found)) = row else {
-        return Ok(SearchState {
-            last_search: None,
-            query_memory: None,
-        });
+        return Ok(SearchState::default());
     };
+    search_state_from_columns(memory, at, query, found)
+}
+
+/// The search state of many releases, one query. The columns are the same ones `load_search_state` reads.
+pub(super) fn load_search_states(
+    conn: &Connection,
+    releases: &[ReleaseId],
+) -> Result<HashMap<ReleaseId, SearchState>, StoreError> {
+    let mut states = HashMap::with_capacity(releases.len());
+    if releases.is_empty() {
+        return Ok(states);
+    }
+    let placeholders = crate::store::sql_placeholders(releases.len());
+    let mut statement = conn.prepare(&format!(
+        "SELECT id, query_memory, last_search_at, last_search_query, last_search_found
+         FROM releases WHERE id IN ({placeholders})"
+    ))?;
+    let mut rows = statement.query(rusqlite::params_from_iter(releases.iter().map(|id| id.0)))?;
+    while let Some(row) = rows.next()? {
+        states.insert(
+            ReleaseId(row.get(0)?),
+            search_state_from_columns(row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)?,
+        );
+    }
+    Ok(states)
+}
+
+fn search_state_from_columns(
+    memory: Option<String>,
+    at: Option<i64>,
+    query: Option<String>,
+    found: Option<i64>,
+) -> Result<SearchState, StoreError> {
     let last_search = match (at, query, found) {
         (Some(at), Some(query), Some(found)) => Some(LastSearch {
             at: Timestamp(at),
@@ -196,6 +229,55 @@ pub(super) fn load_sources(
         }
     }
     Ok(sources)
+}
+
+/// Every release's sources, one query. `load_sources` for a screen that shows or ranks many releases.
+pub(super) fn load_sources_for(
+    conn: &Connection,
+    releases: &[ReleaseId],
+) -> Result<HashMap<ReleaseId, Vec<Source>>, StoreError> {
+    let mut by_release: HashMap<ReleaseId, Vec<Source>> = HashMap::with_capacity(releases.len());
+    if releases.is_empty() {
+        return Ok(by_release);
+    }
+    let placeholders = crate::store::sql_placeholders(releases.len());
+    let mut statement = conn.prepare(&format!(
+        "SELECT s.id, s.peer, s.directory, s.free_slot, s.upload_speed, s.queue_length, s.match_score, s.found_by,
+             s.found_for, s.rejected_at, f.path, f.size, f.extension, f.bit_rate, f.bit_depth, f.sample_rate,
+             f.length_secs, s.release_id
+         FROM sources s LEFT JOIN source_files f ON f.source_id = s.id
+         WHERE s.release_id IN ({placeholders}) ORDER BY s.release_id, s.ordinal, f.ordinal"
+    ))?;
+    let mut rows = statement.query(rusqlite::params_from_iter(releases.iter().map(|id| id.0)))?;
+    let mut current: Option<(ReleaseId, i64)> = None;
+    while let Some(row) = rows.next()? {
+        let release = ReleaseId(row.get(17)?);
+        let id: i64 = row.get(0)?;
+        if current != Some((release, id)) {
+            current = Some((release, id));
+            by_release
+                .entry(release)
+                .or_default()
+                .push(source_from_row(row)?);
+        }
+        if let (Some(source), Some(path)) = (
+            by_release
+                .get_mut(&release)
+                .and_then(|sources| sources.last_mut()),
+            row.get::<_, Option<String>>(10)?,
+        ) {
+            source.files.push(SourceFile {
+                path,
+                size: from_i64(row.get(11)?, "source_files.size")?,
+                extension: row.get(12)?,
+                bit_rate: row.get(13)?,
+                bit_depth: row.get(14)?,
+                sample_rate: row.get(15)?,
+                length_secs: row.get(16)?,
+            });
+        }
+    }
+    Ok(by_release)
 }
 
 fn source_from_row(row: &Row<'_>) -> Result<Source, StoreError> {

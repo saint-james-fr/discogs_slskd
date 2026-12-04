@@ -39,6 +39,11 @@ pub enum StoreError {
     Unsupported(String),
 }
 
+/// `?,?,…` for an `IN` clause over `count` values. Callers bind the values positionally.
+pub(crate) fn sql_placeholders(count: usize) -> String {
+    vec!["?"; count].join(",")
+}
+
 /// Opens (or creates) the app database at `path` and brings its schema up to date.
 pub fn open(path: &Path) -> Result<Connection, StoreError> {
     #[expect(

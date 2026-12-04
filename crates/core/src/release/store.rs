@@ -21,7 +21,8 @@ use super::columns::{
     to_i64, transfer_state_name,
 };
 use super::sources::{
-    load_search_state, load_sources, memory_from_sql, memory_to_sql, save_search_state,
+    load_search_state, load_search_states, load_sources, load_sources_for, memory_from_sql,
+    memory_to_sql, save_search_state,
 };
 use crate::store::StoreError;
 
@@ -125,6 +126,96 @@ pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>,
     release.query_memory = search.query_memory;
     release.sources = load_sources(conn, id)?;
     Ok(Some(release))
+}
+
+/// Ids one batch binds. `SQLite`'s built-in limit is 32 766 values, and a large library can have more incomplete
+/// releases than that.
+const LOAD_BATCH: usize = 1_000;
+
+/// Loads many releases, one query per table per batch. `load_release` for a screen that ranks a page or a library's
+/// worth: Needs you and the list's progress bar read every release they show, and a load each is the read pool's
+/// budget.
+pub fn load_releases(
+    conn: &Connection,
+    releases: &[ReleaseId],
+) -> Result<HashMap<ReleaseId, Release>, StoreError> {
+    let mut loaded = HashMap::with_capacity(releases.len());
+    for batch in releases.chunks(LOAD_BATCH) {
+        loaded.extend(load_releases_batch(conn, batch)?);
+    }
+    Ok(loaded)
+}
+
+fn load_releases_batch(
+    conn: &Connection,
+    releases: &[ReleaseId],
+) -> Result<HashMap<ReleaseId, Release>, StoreError> {
+    if releases.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders = crate::store::sql_placeholders(releases.len());
+    let ids = || releases.iter().map(|release| release.0);
+
+    let mut headers = HashMap::with_capacity(releases.len());
+    {
+        let mut statement = conn.prepare(&format!(
+            "SELECT {HEADER_COLUMNS}, id FROM releases WHERE id IN ({placeholders})"
+        ))?;
+        let mut rows = statement.query(rusqlite::params_from_iter(ids()))?;
+        while let Some(row) = rows.next()? {
+            headers.insert(ReleaseId(row.get(20)?), Header::from_row(row)?);
+        }
+    }
+
+    let mut tracks: HashMap<ReleaseId, Vec<Track>> = HashMap::with_capacity(headers.len());
+    {
+        let mut statement = conn.prepare(&format!(
+            "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory, hunt_misses,
+                 hunt_next_try_at, retry_attempts, retry_next_try_at, filed_path, release_id
+             FROM tracks WHERE release_id IN ({placeholders}) ORDER BY release_id, ordinal"
+        ))?;
+        let mut rows = statement.query(rusqlite::params_from_iter(ids()))?;
+        while let Some(row) = rows.next()? {
+            let release = ReleaseId(row.get(12)?);
+            tracks
+                .entry(release)
+                .or_default()
+                .push(track_from_row(row)?);
+        }
+    }
+
+    let mut transfers: HashMap<ReleaseId, Vec<Transfer>> = HashMap::with_capacity(headers.len());
+    {
+        let mut statement = conn.prepare(&format!(
+            "SELECT id, position, peer, state, queued_since, bytes, failure, remote_path, release_id
+             FROM transfers WHERE release_id IN ({placeholders}) ORDER BY release_id, ordinal"
+        ))?;
+        let mut rows = statement.query(rusqlite::params_from_iter(ids()))?;
+        while let Some(row) = rows.next()? {
+            let release = ReleaseId(row.get(8)?);
+            transfers
+                .entry(release)
+                .or_default()
+                .push(transfer_from_row(row)?);
+        }
+    }
+
+    let mut search = load_search_states(conn, releases)?;
+    let mut sources = load_sources_for(conn, releases)?;
+    let mut loaded = HashMap::with_capacity(headers.len());
+    for (id, header) in headers {
+        let mut release = header.into_release(
+            id,
+            tracks.remove(&id).unwrap_or_default(),
+            transfers.remove(&id).unwrap_or_default(),
+        )?;
+        let state = search.remove(&id).unwrap_or_default();
+        release.last_search = state.last_search;
+        release.query_memory = state.query_memory;
+        release.sources = sources.remove(&id).unwrap_or_default();
+        loaded.insert(id, release);
+    }
+    Ok(loaded)
 }
 
 /// Writes only the rows that differ between `before` (what was loaded, `None` for a new release) and
