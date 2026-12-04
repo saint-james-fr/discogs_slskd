@@ -55,6 +55,11 @@ const emit = defineEmits<{
     margin-inline: 0;
     padding: var(--space-sm) var(--space-md) calc(var(--space-sm) + env(safe-area-inset-bottom));
   }
+
+  /* Adjacent verbs keep a finger's width of air between them. */
+  .actions {
+    gap: var(--space-md);
+  }
 }
 
 .count {

@@ -151,7 +151,8 @@ trailing edge. Below it:
 - **Page header** actions drop to their own row and wrap instead of squeezing the title.
 - **List rows** keep the grammar, but the state cell moves under the record (the page keeps a four-track narrow
   `grid-cols-[…]`), and `revealAction` rows show their verb at rest: touch has no hover to reveal it.
-- **Track bar** legend renders inline under the rail, so the counts a pointer reveals are on the row.
+- **Track bar** keeps its slim rail under the state label; the legend a pointer reveals on desktop is shown while the
+  row is pressed on touch, so the counts are never hover-only and never add a third line to every row.
 - **Bottom chrome** stacks: the transfer strip spans the window, the selection bar floats above it, both padded by
   the safe-area insets. The page content reserves their height.
 - **Touch targets** are `--size-tap` (44px) through the primitives: buttons, icon buttons, nav items, tabs, fields,
