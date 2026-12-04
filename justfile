@@ -59,10 +59,10 @@ deploy-server-backup:
 
 verify-release: check
     scripts/check-corpus.sh
-    cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
-    cargo test -q -p dss-core --release --test library_list listing_stays_fast
-    cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling
-    cargo test -q -p dss-core --release --test auto_bench
+    cargo test -q -p dss-core --release --features testing --test claim_query claiming_stays_fast
+    cargo test -q -p dss-core --release --features testing --test library_list listing_stays_fast
+    cargo test -q -p dss-core --release --features testing --test transfer_bench transfer_observations_keep_up_with_polling
+    cargo test -q -p dss-core --release --features testing --test auto_bench
     DSS_ALLOW_NETWORK_TESTS=1 deploy/test-contract.sh
     scripts/check-release-symbols.sh
     cargo deny check advisories
