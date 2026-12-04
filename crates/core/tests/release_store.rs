@@ -499,3 +499,45 @@ fn load_releases_matches_loading_one_at_a_time() {
     assert_eq!(batch.get(&ReleaseId(404)), None);
     assert!(load_releases(&conn, &[]).unwrap().is_empty());
 }
+
+#[test]
+fn batch_loading_spans_more_than_one_chunk() {
+    let mut conn = open_in_memory().unwrap();
+    let first = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1"])
+        .build()
+        .unwrap();
+    let second = ReleaseBuilder::new(ReleaseId(2))
+        .tracks(&["B1"])
+        .build()
+        .unwrap();
+    save_new(&mut conn, &first);
+    save_new(&mut conn, &second);
+
+    // One real release at each end of the first chunk boundary.
+    let mut ids = vec![ReleaseId(10_000); 1_001];
+    ids[0] = first.id;
+    ids[1_000] = second.id;
+
+    let batched = load_releases(&conn, &ids).unwrap();
+    assert_eq!(batched.len(), 2);
+    assert_eq!(batched.get(&first.id), Some(&first));
+    assert_eq!(batched.get(&second.id), Some(&second));
+}
+
+proptest! {
+    #[test]
+    fn batch_loading_matches_one_at_a_time(first in release(1), second in release(2)) {
+        let mut conn = open_in_memory().unwrap();
+        save_new(&mut conn, &first);
+        save_new(&mut conn, &second);
+
+        let batched = load_releases(&conn, &[second.id, first.id]).unwrap();
+        let single_first = load_release(&conn, first.id).unwrap();
+        let single_second = load_release(&conn, second.id).unwrap();
+
+        prop_assert_eq!(batched.get(&first.id), single_first.as_ref());
+        prop_assert_eq!(batched.get(&second.id), single_second.as_ref());
+        prop_assert!(!batched.contains_key(&ReleaseId(404)));
+    }
+}

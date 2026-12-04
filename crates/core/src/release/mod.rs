@@ -16,7 +16,10 @@ pub use compact::{Compacted, compact_release, releases_with_old_entries};
 pub(crate) use handle::Committed;
 pub use handle::HandleError;
 pub use list::{AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, SortKey, list_releases};
-pub use needs_you::{NeedsYouCounts, NeedsYouEntry, counts as needs_you_counts, needs_you};
+pub use needs_you::{
+    NeedsYouCounts, NeedsYouEntry, Snapshot as NeedsYouSnapshot, counts as needs_you_counts,
+    needs_you, snapshot as needs_you_snapshot,
+};
 pub use palette::{Hit, palette};
 #[cfg(debug_assertions)]
 pub use summary::list_summaries;

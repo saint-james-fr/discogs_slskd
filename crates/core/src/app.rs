@@ -1,7 +1,10 @@
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use domain::ReleaseId;
+use domain::Timestamp;
 use domain::schedule::Zone;
 use rusqlite::Connection;
 use tokio::sync::{Notify, broadcast, watch};
@@ -10,7 +13,7 @@ use crate::clock::Clock;
 use crate::collection::DiscogsToken;
 use crate::engine::EngineState;
 use crate::jobs::{JobExecutor, Runner, RunnerConfig};
-use crate::release::Committed;
+use crate::release::{Committed, NeedsYouSnapshot};
 use crate::secrets::{SecretError, SecretKey, SecretStore};
 use crate::store::{Readers, StoreError, Writer};
 
@@ -35,6 +38,9 @@ pub enum Notice {
 
 /// Slow listeners lag and resync (`RecvError::Lagged` → invalidate everything) rather than stall writers.
 const NOTICE_BUFFER: usize = 1_024;
+
+/// How long a Needs you scan serves the badge and the page before one background scan replaces it.
+const NEEDS_YOU_TTL_MS: i64 = 2_000;
 
 /// The running core: everything commands, queries and jobs share.
 #[derive(Debug, Clone)]
@@ -61,7 +67,20 @@ pub struct App {
     transfers: Arc<Mutex<crate::transfer::MonitorMemory>>,
     /// Set by the cleanup page's Stop. The pass checks it between files and folders, so a stop lands within one file
     /// rather than after the whole library; nothing is written when it does.
-    cleanup_cancel: Arc<std::sync::atomic::AtomicBool>,
+    cleanup_cancel: Arc<AtomicBool>,
+    /// The last Needs you scan. The scan is library-sized; every release notice used to recompute it and hold a
+    /// read permit for the whole time.
+    needs_you: Arc<Mutex<NeedsYouCache>>,
+    /// One background scan at a time, however many clients ask.
+    needs_you_refreshing: Arc<AtomicBool>,
+    /// Serializes the very first scan, before there is a snapshot to serve.
+    needs_you_first: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Debug, Default)]
+struct NeedsYouCache {
+    snapshot: Option<Arc<NeedsYouSnapshot>>,
+    fresh_until: Option<Timestamp>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -127,22 +146,23 @@ impl App {
             zone: Arc::new(crate::schedule::SystemZone),
             manual: Arc::new(Mutex::new(crate::manual::ManualSearches::default())),
             transfers: Arc::new(Mutex::new(crate::transfer::MonitorMemory::default())),
-            cleanup_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            cleanup_cancel: Arc::new(AtomicBool::new(false)),
+            needs_you: Arc::new(Mutex::new(NeedsYouCache::default())),
+            needs_you_refreshing: Arc::new(AtomicBool::new(false)),
+            needs_you_first: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
     /// Starts a cleanup pass: clears the previous Stop and hands the pass the flag it checks. One pass at a time, so
     /// one flag is enough.
-    pub fn start_cleanup(&self) -> Arc<std::sync::atomic::AtomicBool> {
-        self.cleanup_cancel
-            .store(false, std::sync::atomic::Ordering::Relaxed);
+    pub fn start_cleanup(&self) -> Arc<AtomicBool> {
+        self.cleanup_cancel.store(false, Ordering::Relaxed);
         Arc::clone(&self.cleanup_cancel)
     }
 
     /// Stops the running cleanup pass at its next file or folder. It writes nothing and reports itself canceled.
     pub fn cancel_cleanup(&self) {
-        self.cleanup_cancel
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.cleanup_cancel.store(true, Ordering::Relaxed);
     }
 
     /// A fixed local calendar instead of the machine's: tests and scratch runs that must be reproducible.
@@ -168,6 +188,78 @@ impl App {
             Some(readers) => readers.read(query).await,
             None => self.writer.call(move |conn| query(conn)).await?,
         }
+    }
+
+    /// Needs you, served from a short-lived snapshot. The lane scan is library-sized and ran on every release
+    /// notice; serving a snapshot while one background scan replaces it keeps that work off the read pool's
+    /// critical path and coalesces every client into one scan.
+    pub async fn needs_you(&self) -> Result<Arc<NeedsYouSnapshot>, StoreError> {
+        let now = self.clock.now();
+        let cached = {
+            let cache = self
+                .needs_you
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            cache
+                .snapshot
+                .clone()
+                .map(|snapshot| (snapshot, cache.fresh_until))
+        };
+        if let Some((snapshot, fresh_until)) = cached {
+            if fresh_until.is_none_or(|until| now >= until) {
+                self.refresh_needs_you();
+            }
+            return Ok(snapshot);
+        }
+        // The first read has nothing to serve: one caller computes, the rest wait and reuse it.
+        let _first = self.needs_you_first.lock().await;
+        if let Some(snapshot) = self.cached_needs_you() {
+            return Ok(snapshot);
+        }
+        let snapshot = Arc::new(self.read(crate::release::needs_you_snapshot).await?);
+        self.store_needs_you(Arc::clone(&snapshot));
+        Ok(snapshot)
+    }
+
+    fn cached_needs_you(&self) -> Option<Arc<NeedsYouSnapshot>> {
+        self.needs_you
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .snapshot
+            .clone()
+    }
+
+    fn store_needs_you(&self, snapshot: Arc<NeedsYouSnapshot>) {
+        let mut cache = self
+            .needs_you
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        cache.snapshot = Some(snapshot);
+        cache.fresh_until = Some(Timestamp(
+            self.clock.now().0.saturating_add(NEEDS_YOU_TTL_MS),
+        ));
+    }
+
+    /// Replaces the snapshot in the background. A caller always gets the previous one, so a slow scan never waits
+    /// in front of a client; a failing scan leaves the old snapshot in place and the next request tries again.
+    fn refresh_needs_you(&self) {
+        if self
+            .needs_you_refreshing
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let app = self.clone();
+        tokio::spawn(async move {
+            let _done = RefreshDone(Arc::clone(&app.needs_you_refreshing));
+            match app.read(crate::release::needs_you_snapshot).await {
+                Ok(snapshot) => app.store_needs_you(Arc::new(snapshot)),
+                Err(error) => {
+                    tracing::warn!(%error, "refreshing the Needs you snapshot failed");
+                }
+            }
+        });
     }
 
     pub fn clock(&self) -> &Arc<dyn Clock> {
@@ -277,5 +369,14 @@ impl App {
 
     pub(crate) fn announcer(&self) -> Announcer {
         self.announcer.clone()
+    }
+}
+
+/// Clears the refresh flag even if the scan panics, so a failed background task cannot stop later scans.
+struct RefreshDone(Arc<AtomicBool>);
+
+impl Drop for RefreshDone {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }

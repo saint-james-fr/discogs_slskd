@@ -130,7 +130,7 @@ pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>,
 
 /// Ids one batch binds. `SQLite`'s built-in limit is 32 766 values, and a large library can have more incomplete
 /// releases than that.
-const LOAD_BATCH: usize = 1_000;
+pub(super) const LOAD_BATCH: usize = 1_000;
 
 /// Loads many releases, one query per table per batch. `load_release` for a screen that ranks a page or a library's
 /// worth: Needs you and the list's progress bar read every release they show, and a load each is the read pool's
@@ -146,7 +146,7 @@ pub fn load_releases(
     Ok(loaded)
 }
 
-fn load_releases_batch(
+pub(super) fn load_releases_batch(
     conn: &Connection,
     releases: &[ReleaseId],
 ) -> Result<HashMap<ReleaseId, Release>, StoreError> {
