@@ -86,3 +86,56 @@ fn a_stale_snapshot_serves_while_one_background_scan_replaces_it() {
     }
     panic!("the background scan never replaced the stale snapshot");
 }
+
+#[test]
+fn a_release_added_after_the_snapshot_joins_the_next_refresh() {
+    let (mut w, _id) = below_floor_world();
+    let rt = runtime();
+    let first = rt.block_on(w.app().needs_you()).unwrap();
+    assert_eq!(first.entries.len(), 1);
+
+    // A second album, under the same floor: the commit after the snapshot is what marks it for the refresh.
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-second").sharing_album(
+            "Music\\Broadcast\\Ha Ha Sound",
+            &["Colour Me In"],
+            "mp3",
+        ));
+    let release = release_tracks(1002, "Broadcast - Ha Ha Sound", &[("1", "Colour Me In")]);
+    let id = w.sync(&release);
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+
+    w.advance(Duration::from_secs(3));
+    for _ in 0..200 {
+        rt.block_on(tokio::task::yield_now());
+        let next = rt.block_on(w.app().needs_you()).unwrap();
+        if next.entries.len() == 2 {
+            assert_eq!(next.badge, 4, "three tracks before, one now");
+            assert!(next.entries.iter().any(|entry| entry.release == id));
+            return;
+        }
+    }
+    panic!("the background refresh never merged the new release");
+}
+
+#[test]
+fn a_new_quality_floor_re_ranks_every_release() {
+    let (mut w, _id) = below_floor_world();
+    let rt = runtime();
+    let first = rt.block_on(w.app().needs_you()).unwrap();
+    assert_eq!(first.badge, 3, "the mp3 copy is under the floor");
+
+    // Dropping the floor makes every release's sources rank differently, so no cached entry can be reused.
+    w.user().save_preferences(Preferences::default()).unwrap();
+    w.advance(Duration::from_secs(3));
+    for _ in 0..200 {
+        rt.block_on(tokio::task::yield_now());
+        let next = rt.block_on(w.app().needs_you()).unwrap();
+        if next.badge == 0 {
+            assert!(next.entries.is_empty(), "nothing is under a floor any more");
+            return;
+        }
+    }
+    panic!("the full rescan after a ranking change never ran");
+}
