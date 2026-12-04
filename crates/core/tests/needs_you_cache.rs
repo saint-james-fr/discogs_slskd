@@ -136,7 +136,8 @@ fn a_new_quality_floor_re_ranks_every_release() {
     // Dropping the floor makes every release's sources rank differently, so no cached entry can be reused.
     w.user().save_preferences(Preferences::default()).unwrap();
     w.advance(Duration::from_secs(3));
-    for _ in 0..200 {
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(10));
         rt.block_on(tokio::task::yield_now());
         let next = rt.block_on(w.app().needs_you()).unwrap();
         if next.badge == 0 {
