@@ -4,6 +4,7 @@
 data/
 target/
 .dev/
+.worktrees/
 dist/
 web/dist/
 src-tauri/gen/
