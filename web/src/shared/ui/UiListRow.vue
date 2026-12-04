@@ -206,4 +206,41 @@ const dotTone = computed(() => {
   translate: 0 0;
   transition-delay: var(--duration-fast);
 }
+
+/* Narrow rows are two tight lines: a small cover spans record and state, and the legend is held, not always on
+   screen. Pressing the row (a touch has no hover) reveals the same counts. */
+@media (width < 56.25rem) {
+  /* A two-line row: record on top, then one line holding the state and its slim rail. The row gap is the only air
+     between them, so the row's height is the target height, not the artwork's. */
+  .list-row {
+    row-gap: var(--space-2xs);
+  }
+
+  .cover-cell :deep(.cover) {
+    inline-size: var(--size-row-compact);
+    block-size: var(--size-row-compact);
+  }
+
+  .state {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  /* The label keeps its one line; the rail takes what is left. */
+  .state-line {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .state :deep(.track-bar-wrap) {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .list-row:active :deep(.track-bar-wrap > .legend) {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
 </style>

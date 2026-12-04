@@ -158,36 +158,15 @@ const width = (value: number): string => (props.total > 0 ? `${String((value / p
   text-align: end;
 }
 
-/* Touch has no hover: below the shell breakpoint the legend sits inline under the rail, so the counts a desktop reader
-   gets by hovering are still on the row. */
+/* Narrow: the rail is a slim line under the state, and the legend stays the overlay it is on desktop — held (the
+   row's :active) or focused, rather than a permanent third line that doubled every row's height. */
 @media (width < 56.25rem) {
   .track-bar-wrap {
-    display: grid;
-    gap: var(--space-2xs);
     max-inline-size: none;
   }
 
   .track-bar {
-    max-inline-size: 200px;
-  }
-
-  .legend {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2xs) var(--space-sm);
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    opacity: 1;
-    translate: none;
-    white-space: normal;
-  }
-
-  .legend-row {
-    display: inline-flex;
-    gap: var(--space-2xs);
+    block-size: 4px;
   }
 }
 </style>

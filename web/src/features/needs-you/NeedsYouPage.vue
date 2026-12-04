@@ -184,7 +184,7 @@ const rowGrid =
             :class="rowGrid"
           >
             <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>
-              <span class="flex gap-xs">
+              <span class="flex gap-xs max-shell:gap-lg">
                 <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"
                   >Hunt again</UiButton
                 >

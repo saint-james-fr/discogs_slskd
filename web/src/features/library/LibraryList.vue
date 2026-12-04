@@ -53,7 +53,7 @@ const props = defineProps<{
  * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
  */
 const ROW_GRID =
-  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--cover-size)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_auto]";
 
 const route = useRoute();
 const router = useRouter();
@@ -574,7 +574,12 @@ const emptyBody = computed(() => {
           :options="decadeOptions"
           :active="decade !== ''"
         />
-        <UiButton v-if="page.total > 0" size="sm" :disabled="!filtersActive" @click="clearFilters"
+        <UiButton
+          v-if="page.total > 0"
+          size="sm"
+          :disabled="!filtersActive"
+          class="max-shell:disabled:hidden"
+          @click="clearFilters"
           >Clear filters</UiButton
         >
       </UiFilterRow>

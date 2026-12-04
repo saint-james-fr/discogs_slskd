@@ -74,5 +74,10 @@ const model = defineModel<T>({ required: true });
     flex: 1 1 9rem;
     min-width: 0;
   }
+
+  /* The select carries the accessible label; the visible "Sort by" line only costs a row at this width. */
+  .label {
+    display: none;
+  }
 }
 </style>
