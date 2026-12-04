@@ -33,6 +33,7 @@ just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_T
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
 just verify-release # check + corpus + release benches + contract + release-symbols + advisories
 just sync-version   # propagate root VERSION into Cargo, Tauri, web/package.json
+just sidecar <triple> # stage pinned slskd at dist/sidecar for the Tauri bundle (host target if omitted)
 
 # managed server deployment (deploy/README.md; target from DSS_HOST in .deploy.env):
 just deploy-server [flags]  # build linux/amd64 here, stream the image, compose up
@@ -46,9 +47,8 @@ App semver: edit **`VERSION`** at repo root, then **`just sync-version`**. Plan:
 One-offs, deliberately not recipes (they are this machine's, or a release day's):
 
 ```bash
-scripts/fetch-slskd.sh darwin-arm64                    # the pinned sidecar into dist/
-web/node_modules/.bin/tauri build --bundles app        # the macOS bundle (after fetch-slskd)
-npx tsx scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek.app
+web/node_modules/.bin/tauri build --bundles app        # the macOS bundle (after `just sidecar`)
+node scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek.app
 DSS_SCRATCH_ONBOARDING=auto web/node_modules/.bin/tauri dev --features scratch  # rare: desktop + fake peers :5279
 cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only   # the real sidecar, 10x
 cargo run -q -p dss-core --example job_watch -- "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"

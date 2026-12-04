@@ -27,8 +27,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/$archive" "https://github.com/slskd/slskd/releases/download/$version/$archive"
 
-# `shasum` is not in Git Bash; openssl is, and prints the same digest.
-digest="$(openssl dgst -sha256 -r "$tmp/$archive" | cut -d' ' -f1)"
+# Git Bash has openssl; macOS has shasum; Linux has sha256sum. Accept any of the three.
+if command -v openssl >/dev/null 2>&1; then
+  digest="$(openssl dgst -sha256 -r "$tmp/$archive" | cut -d' ' -f1)"
+elif command -v sha256sum >/dev/null 2>&1; then
+  digest="$(sha256sum "$tmp/$archive" | cut -d' ' -f1)"
+else
+  digest="$(shasum -a 256 "$tmp/$archive" | cut -d' ' -f1)"
+fi
 if [[ "$digest" != "$sha" ]]; then
   echo "checksum mismatch for $archive: got $digest, want $sha" >&2
   exit 1

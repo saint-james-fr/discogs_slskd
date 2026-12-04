@@ -41,13 +41,15 @@ One **`VERSION`** at repo root drives desktop Help/diagnostics (`get_app_info` �
 
 ## Shipping v2.0.0
 
+Release CI is `/.github/workflows/release.yml` (tag `v*` publishes; dispatch rehearses). See
+[first-release-pipeline-plan](2026-12-04-first-release-pipeline-plan.md).
+
 1. **`just verify-release`**
-2. **`scripts/fetch-slskd.sh`** for target arch
-3. **`web/node_modules/.bin/tauri build --bundles app`**
-4. **`npx tsx scripts/verify-packaged-boot.ts`** on the `.app`
-5. **Versio** (when installed): `versio release` from repo root — updates `VERSION`, sync, commit, tag **`v2.0.0`**
-6. Set **`.versio.yaml` `prev_tag`** to **`v2.0.0`** after tag exists (for 2.0.1+).
-7. Release notes (manual for first ship): call out break vs Electron **1.0.66**, stack (Rust/Tauri), data under `com.darksoulseek.rebuild`.
+2. Merge **`develop` → `main`**.
+3. **Versio** `release` on `main` (updates `VERSION`, syncs, commits, tags **`v2.0.0`**) and push the tag.
+4. **Release** workflow builds macOS arm64/x64, Windows x64, the daemon and the server image, then publishes.
+5. Set **`.versio.yaml` `prev_tag`** to **`v2.0.0`** after the tag exists (for 2.0.1+), and merge `main` back into `develop`.
+6. Release notes live in **`.github/release-notes/v2.0.0.md`**.
 
 ## Verification
 
