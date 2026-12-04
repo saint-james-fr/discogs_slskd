@@ -6,6 +6,10 @@
 #   just dev-web     [flags]   # daemon on 6767, Vite HMR on 5180, slskd in Docker on 5030
 #   just dev-reset   [mode]    # wipe .dev (or one mode's)
 #
+# Ports are per-run, so two worktrees can run side by side:
+#
+#   PORT=6768 VITE_PORT=5181 SLSKD_PORT=5031 SLSKD_WEB_PORT=50301 just dev-web --scratch-db --scratch-library
+#
 # Two axes. An unstated axis follows the store:
 #
 #   (nothing)          dev      dev      .dev/<mode>/, seeded once from the production store
@@ -62,11 +66,13 @@ dev="$repo/.dev"
 daemon="target/debug/darksoulseekd"
 PORT="${PORT:-6767}"
 VITE_PORT="${VITE_PORT:-5180}"
-SLSKD_PORT=5030
-SLSKD_WEB_PORT=50300
+SLSKD_PORT="${SLSKD_PORT:-5030}"
+SLSKD_WEB_PORT="${SLSKD_WEB_PORT:-50300}"
 USERNAME="admin"
 PASSWORD="admin"
-container="darksoulseek-dev-web-$$"
+# Named for this checkout and this run: cleanup can then tell a live sibling worktree's engine from an orphan.
+source "$repo/scripts/dev-engines.sh"
+container="$(engine_container_name "$repo" "$$")"
 db=""
 library=""
 assets=""
@@ -118,6 +124,19 @@ fi
 [[ -f "$live/app.db" ]] || die "no production store at $live (set DSS_LIVE_DATA to the folder holding app.db)"
 if [[ -n "$assets" && "$mode" != web ]]; then
     die "--assets is for dev-web: the desktop serves its own UI"
+fi
+
+# A worktree has its own node_modules; fail before seeding or building rather than at the Vite/tauri exec.
+need_web_bin() {
+    [[ -x "web/node_modules/.bin/$1" ]] ||
+        die "web/node_modules is missing; run \`yarn --cwd web install --frozen-lockfile\` here (each worktree installs its own)"
+}
+if [[ -z "$dry_run" ]]; then
+    if [[ "$mode" == desktop ]]; then
+        need_web_bin tauri
+    else
+        need_web_bin vite
+    fi
 fi
 
 # One folder for the run when either axis is throwaway: the store, the folders, or both live in it.
@@ -205,6 +224,10 @@ show_plan() {
     say "         downloads $downloads"
     say "         incomplete $incomplete"
     say "badge    DEV · store $db · library $library"
+    if [[ "$mode" == web ]]; then
+        say "ports    daemon $PORT · vite $VITE_PORT · slskd $SLSKD_PORT · slskd-web $SLSKD_WEB_PORT"
+        say "engine   container $container"
+    fi
 }
 
 # Read by `get_app_info`: the shell badges a dev run and names its store and library.
@@ -301,12 +324,11 @@ if [[ "$mode" == desktop ]]; then
 fi
 
 command -v docker >/dev/null || die "docker is needed for the dev engine"
-# A run killed outright (SIGKILL cannot be trapped) leaves its container and temp folder behind. A folder from a
-# run younger than an hour is left alone, in case it is still in use.
+# A run killed outright (SIGKILL cannot be trapped) leaves its container and temp folder behind. Only a container
+# whose dev.sh PID is gone is removed: a sibling worktree's engine has a live PID and is left alone. A folder from
+# a run younger than an hour is left alone, in case it is still in use.
 say "cleaning up stale dev engines"
-for stale in $(docker ps -a --format '{{.Names}}' | grep -E '^(darksoulseek-dev-web|darksoulseek-web)-' || true); do
-    docker rm -f "$stale" >/dev/null 2>&1 || true
-done
+reap_stale_engines
 tmp="${TMPDIR:-/tmp}"
 for stale in "${tmp%/}"/darksoulseek-*; do
     if [[ -d "$stale" && "$stale" != "$root" ]]; then
@@ -315,7 +337,7 @@ for stale in "${tmp%/}"/darksoulseek-*; do
 done
 for port in "$PORT" "$VITE_PORT" "$SLSKD_PORT" "$SLSKD_WEB_PORT"; do
     if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-        die "port $port is already taken; stop what uses it (PORT=… picks another UI port)"
+        die "port $port is already taken; give this run its own PORT, VITE_PORT, SLSKD_PORT and SLSKD_WEB_PORT (docs/agents/concurrent-sessions.md)"
     fi
 done
 
