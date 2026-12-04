@@ -5,6 +5,8 @@ import { useRouter } from "vue-router";
 
 import { commands, type ListRequest } from "@/shared/ipc";
 
+import { releaseKeys } from "./queries";
+
 /**
  * The foot of the window: what is moving right now, everywhere in the app.
  *
@@ -34,7 +36,7 @@ const downloading: ListRequest = {
 };
 
 const page = useQuery({
-  queryKey: ["dock", "transferring"] as const,
+  queryKey: releaseKeys.list(downloading),
   queryFn: () => commands.listReleases(downloading),
 });
 

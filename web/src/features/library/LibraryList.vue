@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -39,6 +39,7 @@ import {
   sortParam,
   STATUSES,
 } from "./library-url";
+import { queueOptimistically } from "./optimistic-download";
 import { rowAction, rowState } from "./row-text";
 import SearchSplit from "./SearchSplit.vue";
 import TrackProgressBar from "./TrackProgressBar.vue";
@@ -397,32 +398,41 @@ const huntResult = computed(() => {
 });
 
 /** The row's one action, sent as the command for its status. */
+const client = useQueryClient();
 const acting = ref<number | null>(null);
+const downloadError = ref<string | null>(null);
 
 const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
 const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
 
 const act = (release: Row) => {
-  acting.value = release.id;
-  const done = { onSettled: () => (acting.value = null) };
   switch (release.status) {
     case "not_hunted":
-      huntOne.mutate(release.id, done);
+      acting.value = release.id;
+      huntOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
     case "candidates_found":
-      downloadOne.mutate(release.id, done);
+      downloadError.value = null;
+      // The row turns Downloading in this frame: the command commits that same state before it answers.
+      queueOptimistically(client, release.id);
+      downloadOne.mutate(release.id, {
+        onError: (error) => {
+          void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+          downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
+        },
+      });
       break;
     // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
-      unskipOne.mutate(release.id, done);
+      acting.value = release.id;
+      unskipOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
     // A row with no action is not clickable; nothing to send.
     case "hunting":
     case "complete":
     case "no_tracks":
     case "transferring":
-      acting.value = null;
       break;
     default: {
       const unhandled: never = release.status;
@@ -541,6 +551,7 @@ const emptyBody = computed(() => {
       <p v-else-if="huntMatching.isSuccess.value" role="status">
         Started {{ huntMatching.data.value ?? 0 }} hunts.
       </p>
+      <p v-if="downloadError" class="error" role="alert">{{ downloadError }}</p>
 
       <UiFilterRow label="Collection filters">
         <SearchSplit
