@@ -10,7 +10,7 @@ use domain::{
 };
 use dss_core::release::{get_release, list_summaries};
 use dss_core::store::open_in_memory;
-use dss_core::testing::{load_release, save_release};
+use dss_core::testing::{load_release, load_releases, save_release};
 use proptest::prelude::*;
 use rusqlite::Connection;
 
@@ -469,4 +469,33 @@ fn the_schema_refuses_two_active_transfers_for_one_track() {
         [],
     );
     assert!(result.is_err());
+}
+
+#[test]
+fn load_releases_matches_loading_one_at_a_time() {
+    let mut conn = open_in_memory().unwrap();
+    let first = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .filed("A1", FileId(7))
+        .hunting(Timestamp(10))
+        .last_search(1)
+        .source("alice", &["A2"])
+        .transfer("t1", "A2", "alice", TransferState::Requested)
+        .build()
+        .unwrap();
+    let second = ReleaseBuilder::new(ReleaseId(2))
+        .tracks(&["B1", "B2", "B3"])
+        .unwanted("B3")
+        .build()
+        .unwrap();
+    save_new(&mut conn, &first);
+    save_new(&mut conn, &second);
+
+    let batch = load_releases(&conn, &[second.id, first.id]).unwrap();
+
+    assert_eq!(batch.len(), 2);
+    assert_eq!(batch.get(&first.id), Some(&first));
+    assert_eq!(batch.get(&second.id), Some(&second));
+    assert_eq!(batch.get(&ReleaseId(404)), None);
+    assert!(load_releases(&conn, &[]).unwrap().is_empty());
 }

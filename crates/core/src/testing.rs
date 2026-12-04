@@ -9,7 +9,7 @@ pub use crate::jobs::queue::{
     claim, clear_failed, enqueue, finish, release, renew, requeue_expired,
 };
 pub use crate::release::list::auto_scoped as auto_scope;
-pub use crate::release::store::{load_release, save_release};
+pub use crate::release::store::{load_release, load_releases, save_release};
 
 /// Runs `f` on the app's write connection.
 pub async fn with_connection<T, F>(app: &App, f: F) -> T
