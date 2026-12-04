@@ -59,13 +59,20 @@ fn unique(root: &Path, label: &str) -> PathBuf {
 }
 
 /// A copy of a secret must stay a secret.
+#[cfg(unix)]
 fn restrict(path: &Path) -> anyhow::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .with_context(|| format!("restricting {}", path.display()))?;
-    }
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .with_context(|| format!("restricting {}", path.display()))
+}
+
+/// Windows has no POSIX mode bits; the user's profile ACL is the boundary.
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature matches the fallible Unix mode change"
+)]
+fn restrict(_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
