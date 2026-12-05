@@ -64,30 +64,30 @@ the app makes itself.
 
 Download the latest build from [Releases](https://github.com/saint-james-fr/discogs_slskd/releases/latest).
 
-| Platform                  | Asset                                                                    |
-| ------------------------- | ------------------------------------------------------------------------ |
-| macOS 11+ — Apple silicon | `darksoulseek_2.0.0_aarch64.dmg`                                         |
-| macOS 11+ — Intel         | `darksoulseek_2.0.0_x64.dmg`                                             |
-| Windows 10/11 — x64       | `darksoulseek_2.0.0_x64-setup.exe` (NSIS, per user) or `…_x64_en-US.msi` |
+| Platform                  | Asset                                          |
+| ------------------------- | ---------------------------------------------- |
+| macOS 11+ — Apple silicon | `.dmg` (`aarch64`)                             |
+| macOS 11+ — Intel         | `.dmg` (`x64`)                                 |
+| Windows 10/11 — x64       | NSIS `.exe` (per user) or `.msi` (per machine) |
 
-The desktop bundles **slskd 0.26.2**, so there is no separate Soulseek engine to install. You can also point it at an
-existing slskd in **Settings → Soulseek**.
+The desktop bundles **slskd 0.26.2**, and **FFmpeg 9.1 since 2.1.0**, so there is no separate Soulseek engine or
+media tool to install. (The 2.0.0 build still needs `ffmpeg` on `PATH` for artwork; the server image includes it.)
+You can also point the app at an existing slskd in **Settings → Soulseek**.
 
 Before the first launch:
 
-- **ffmpeg** must be on `PATH` in the 2.0.0 builds. It embeds cover art and repairs containers; without it, filing
-  still works but the artwork step is skipped. The server image already includes it.
 - The builds are **unsigned**. On macOS, right-click the app → **Open** the first time (or
   `xattr -dr com.apple.quarantine /Applications/darksoulseek.app`). On Windows, SmartScreen may ask you to confirm:
   **More info → Run anyway**.
-- There is **no auto-updater** in 2.0.0: download the next DMG or installer and replace the app.
+- There is **no auto-updater** yet: download the next DMG or installer and replace the app.
 
 ### Server
 
 `darksoulseekd` runs the same core without a window, serves the browser UI over HTTP, and is meant for a machine that
 stays on.
 
-- Container: `ghcr.io/saint-james-fr/darksoulseek:2.0.0` (linux/amd64), or `:latest`.
+- Container: `ghcr.io/saint-james-fr/darksoulseek` (linux/amd64), tagged with the release version (for example
+  `2.1.0`) or `:latest`.
 - Tarballs: `darksoulseekd-linux-x64.tar.gz`, `darksoulseekd-macos-arm64.tar.gz`, `darksoulseekd-macos-x64.tar.gz`,
   `darksoulseekd-windows-x64.tar.gz`.
 
@@ -194,6 +194,7 @@ Add `--scratch-db --scratch-library` for a throwaway run.
 | `just fix`            | rustfmt, clippy `--fix`, ESLint, Prettier and Stylelint.                                     |
 | `just bindings`       | Regenerate `web/src/shared/ipc/bindings.ts` after an IPC change.                             |
 | `just sidecar`        | Stage the pinned slskd binary and `wwwroot` for the desktop bundle.                          |
+| `just ffmpeg`         | Stage the pinned FFmpeg 9.1 executable for the desktop bundle.                               |
 | `just verify-release` | The release gate: check, corpus, release benches, container contract, advisories.            |
 | `just sync-version`   | Propagate `VERSION` into Cargo, Tauri and `web/package.json`.                                |
 
@@ -257,8 +258,9 @@ Issues and pull requests are welcome. A few house rules keep the core reviewable
 
 MIT — see [`LICENSE`](LICENSE).
 
-Third-party components keep their own licenses. slskd runs as a separate bundled executable, and FFmpeg is invoked as
-a separate program; neither is linked into darksoulseek.
+Third-party components keep their own licenses. The desktop bundles slskd 0.26.2 as a separate executable and,
+from 2.1.0, FFmpeg 9.1 under the GPLv3; neither is linked into darksoulseek. The FFmpeg licence and source notice
+ship inside the bundle, and the corresponding source tarball is attached to the release.
 
 ## Acknowledgements
 
