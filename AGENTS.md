@@ -34,6 +34,7 @@ just smoke-image    # build the container image and prove login, SSE and restart
 just verify-release # check + corpus + release benches + contract + release-symbols + advisories
 just sync-version   # propagate root VERSION into Cargo, Tauri, web/package.json
 just sidecar <triple> # stage pinned slskd (binary + wwwroot) at dist/sidecar for the Tauri bundle (host target if omitted)
+just ffmpeg <triple> # stage pinned ffmpeg at dist/ffmpeg for the Tauri bundle (host target if omitted)
 
 # managed server deployment (deploy/README.md; target from DSS_HOST in .deploy.env):
 just deploy-server [flags]  # build linux/amd64 here, stream the image, compose up

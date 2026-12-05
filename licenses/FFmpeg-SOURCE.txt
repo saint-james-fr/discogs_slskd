@@ -1,0 +1,15 @@
+FFmpeg 9.1 — bundled as a separate executable (GPLv3)
+
+darksoulseek invokes this executable as a separate process; the ffmpeg source is not linked into the app.
+License text: LICENSE.txt (GNU GPL v3) in this directory.
+
+Build provenance:
+- macOS arm64: https://www.osxexperts.net/ffmpeg91arm.zip
+  (build instructions and sources: https://www.osxexperts.net/)
+- macOS x64: https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip
+  (build provenance: https://evermeet.cx/ffmpeg/)
+- Windows x64: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+  (build provenance: https://www.gyan.dev/ffmpeg/builds/)
+- FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+
+The corresponding source tarball is attached to each darksoulseek GitHub Release as ffmpeg-9.1.tar.xz.
