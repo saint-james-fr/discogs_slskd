@@ -46,6 +46,10 @@ const sidecarWeb = join(resolved, "Contents", "Resources", "slskd", "wwwroot");
 if (!existsSync(sidecarWeb)) {
   fail(`the slskd web assets are missing at ${sidecarWeb}`);
 }
+const bundledFfmpeg = join(resolved, "Contents", "Resources", "ffmpeg", "ffmpeg");
+if (!existsSync(bundledFfmpeg)) {
+  fail(`the bundled ffmpeg is missing at ${bundledFfmpeg}`);
+}
 
 // A scratch data directory, so the smoke never reads or writes the user's real library or store.
 const dataDir = mkdtempSync(join(tmpdir(), "dss-boot-"));
