@@ -1,5 +1,5 @@
 options:
-  # Last rebuild-era tag; after shipping v2.0.0, move this to the latest v* tag.
+  # Last released tag: 2.0.1+ is computed from here.
   prev_tag: "v2.0.0"
 
 projects:
