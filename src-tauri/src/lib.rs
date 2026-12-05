@@ -73,6 +73,7 @@ pub fn run() -> anyhow::Result<()> {
             let data_dir = prepare_data_dir(tauri_app.handle())?;
             init_tracing(&data_dir);
             ipc.mount_events(tauri_app);
+            mode::install_ffmpeg(tauri_app.handle());
             start(tauri_app.handle(), data_dir.clone())?;
             #[cfg(not(feature = "scratch"))]
             menu::install(tauri_app.handle())?;

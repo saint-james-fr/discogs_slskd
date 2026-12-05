@@ -300,7 +300,7 @@ fn embedded_cover_bytes(path: &Path) -> Option<Vec<u8>> {
 /// Thumbnail fast path skips ffmpeg for tiny JPEGs; settled compare must run both sides through the same scale.
 fn resize_jpeg_scaled(bytes: &[u8], max_edge: u32) -> Option<Vec<u8>> {
     let scale = format!("scale={max_edge}:{max_edge}:force_original_aspect_ratio=decrease");
-    let mut child = Command::new("ffmpeg")
+    let mut child = Command::new(super::ffmpeg::binary())
         .args(["-v", "error", "-i", "pipe:0", "-an"])
         .args(["-vf", &scale])
         .args([

@@ -272,7 +272,7 @@ fn write_beside(folder: &Path, image: &Path) -> bool {
 /// video stream to map, which avoids needing ffprobe beside ffmpeg.
 fn has_picture(file: &Path) -> bool {
     use std::process::Command;
-    Command::new("ffmpeg")
+    Command::new(super::ffmpeg::binary())
         .args(["-v", "error", "-i"])
         .arg(file)
         .args(["-map", "0:v", "-c", "copy", "-f", "null", "-"])
@@ -291,7 +291,7 @@ fn embed_picture(audio: &Path, image: &Path) -> bool {
             .file_stem()
             .map_or("track", |stem| stem.to_str().unwrap_or("track"))
     ));
-    let status = Command::new("ffmpeg")
+    let status = Command::new(super::ffmpeg::binary())
         .args(["-v", "error", "-y", "-i"])
         .arg(audio)
         .arg("-i")

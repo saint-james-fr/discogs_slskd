@@ -446,7 +446,7 @@ it("moves a format up the order candidates rank by", async () => {
   });
 });
 
-it("offers today's library only when it is actually on this Mac", async () => {
+it("offers today's library only when it is actually on this computer", async () => {
   mockApp({ getSettings: () => freshInstall });
   await renderApp("/setup");
 

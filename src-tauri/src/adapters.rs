@@ -41,6 +41,34 @@ pub(crate) fn data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
 /// The keychain in a release build; `tauri dev` uses a `0600` file in the data directory instead, because an
 /// ad-hoc signed dev binary is a stranger to the keychain after every rebuild and a read blocks on a prompt that
 /// never resolves. The dev file is filled by the legacy import, which reads the old app's own store.
+/// Points the library's `FFmpeg` calls at the executable this build carries. A dev build or a missing resource
+/// leaves the `PATH` lookup in place, so a developer's own ffmpeg still works.
+pub(crate) fn install_ffmpeg(handle: &AppHandle) {
+    let name = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+    let path = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../dist/ffmpeg")
+            .join(name)
+    } else {
+        handle
+            .path()
+            .resource_dir()
+            .unwrap_or_default()
+            .join("ffmpeg")
+            .join(name)
+    };
+    if path.is_file() {
+        tracing::info!(path = %path.display(), "using the bundled ffmpeg");
+        dss_core::library::set_bundled_ffmpeg(path);
+    } else {
+        warn!(path = %path.display(), "no bundled ffmpeg; falling back to PATH");
+    }
+}
+
 pub(crate) fn secrets(data_dir: &Path) -> Arc<dyn SecretStore> {
     if cfg!(debug_assertions) {
         Arc::new(dss_runtime::secrets::FileSecrets::new(data_dir))
