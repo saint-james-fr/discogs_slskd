@@ -70,9 +70,9 @@ Download the latest build from [Releases](https://github.com/saint-james-fr/disc
 | macOS 11+ — Intel         | `.dmg` (`x64`)                                 |
 | Windows 10/11 — x64       | NSIS `.exe` (per user) or `.msi` (per machine) |
 
-The desktop bundles **slskd 0.26.2**, and **FFmpeg 9.1 since 2.1.0**, so there is no separate Soulseek engine or
-media tool to install. (The 2.0.0 build still needs `ffmpeg` on `PATH` for artwork; the server image includes it.)
-You can also point the app at an existing slskd in **Settings → Soulseek**.
+The desktop bundles **slskd 0.26.2** and **FFmpeg 9.1**, so there is no separate Soulseek engine or media tool to
+install. The server image includes FFmpeg too. You can also point the app at an existing slskd in
+**Settings → Soulseek**.
 
 Before the first launch:
 
@@ -258,9 +258,9 @@ Issues and pull requests are welcome. A few house rules keep the core reviewable
 
 MIT — see [`LICENSE`](LICENSE).
 
-Third-party components keep their own licenses. The desktop bundles slskd 0.26.2 as a separate executable and,
-from 2.1.0, FFmpeg 9.1 under the GPLv3; neither is linked into darksoulseek. The FFmpeg licence and source notice
-ship inside the bundle, and the corresponding source tarball is attached to the release.
+Third-party components keep their own licenses. The desktop bundles slskd 0.26.2 and FFmpeg 9.1 as separate
+executables; neither is linked into darksoulseek. FFmpeg is GPLv3, and its licence and source notice ship inside the
+bundle, with the corresponding source tarball attached to each release.
 
 ## Acknowledgements
 
