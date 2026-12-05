@@ -1,6 +1,6 @@
 options:
   # Last rebuild-era tag; after shipping v2.0.0, move this to the latest v* tag.
-  prev_tag: "rebuild-v0.5.2"
+  prev_tag: "v2.0.0"
 
 projects:
   - name: "darksoulseek"

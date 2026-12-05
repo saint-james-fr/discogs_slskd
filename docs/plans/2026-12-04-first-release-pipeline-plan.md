@@ -1,6 +1,6 @@
 # First release pipeline — v2.0.0 on GitHub
 
-**Status:** implemented (2026-12-04)  
+**Status:** released 2026-12-05 (v2.0.0)  
 **Related:** [versioning-and-release-plan](2026-12-02-versioning-and-release-plan.md),
 [release-ci brainstorm](../brainstorms/2026-12-02-release-ci-brainstorm.md)
 
