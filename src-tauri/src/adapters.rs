@@ -38,9 +38,6 @@ pub(crate) fn data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
         .context("resolving the app data directory")
 }
 
-/// The keychain in a release build; `tauri dev` uses a `0600` file in the data directory instead, because an
-/// ad-hoc signed dev binary is a stranger to the keychain after every rebuild and a read blocks on a prompt that
-/// never resolves. The dev file is filled by the legacy import, which reads the old app's own store.
 /// Points the library's `FFmpeg` calls at the executable this build carries. A dev build or a missing resource
 /// leaves the `PATH` lookup in place, so a developer's own ffmpeg still works.
 pub(crate) fn install_ffmpeg(handle: &AppHandle) {
@@ -69,6 +66,9 @@ pub(crate) fn install_ffmpeg(handle: &AppHandle) {
     }
 }
 
+/// The keychain in a release build; `tauri dev` uses a `0600` file in the data directory instead, because an
+/// ad-hoc signed dev binary is a stranger to the keychain after every rebuild and a read blocks on a prompt that
+/// never resolves. The dev file is filled by the legacy import, which reads the old app's own store.
 pub(crate) fn secrets(data_dir: &Path) -> Arc<dyn SecretStore> {
     if cfg!(debug_assertions) {
         Arc::new(dss_runtime::secrets::FileSecrets::new(data_dir))
