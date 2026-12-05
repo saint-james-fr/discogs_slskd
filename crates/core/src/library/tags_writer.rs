@@ -104,7 +104,10 @@ fn repair_container(path: &Path) -> Result<(), Error> {
     }
     if !copied.success() {
         drop(std::fs::remove_file(&temp));
-        return Err(Error::other("ffmpeg could not remux the file"));
+        return Err(Error::other(format!(
+            "{} could not remux the file",
+            ffmpeg.display()
+        )));
     }
     // The repaired file must read before it replaces the original: a repair that produces another unreadable file
     // would lose the track entirely.
