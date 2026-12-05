@@ -104,9 +104,9 @@ const done = () => {
         <h2 id="bring-over-title">Bring your library over</h2>
         <p>
           Today's darksoulseek left {{ legacy.data.value.releases }} releases and
-          {{ legacy.data.value.files }} files on this Mac. Importing copies them here, reading the old one
-          without writing to it, with its folders, accounts and settings. Running it again only adds what is
-          new.
+          {{ legacy.data.value.files }} files on this computer. Importing copies them here, reading the old
+          one without writing to it, with its folders, accounts and settings. Running it again only adds what
+          is new.
         </p>
         <p v-if="importError" role="alert">{{ importError }}</p>
         <div>
