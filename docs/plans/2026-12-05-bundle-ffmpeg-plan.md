@@ -18,7 +18,8 @@ an afterthought.
 | `x86_64-apple-darwin` | `ffmpeg/ffmpeg` | evermeet.cx 9.1 (Intel) |
 | `x86_64-pc-windows-msvc` | `ffmpeg/ffmpeg.exe` | gyan.dev 9.1 essentials |
 
-`scripts/fetch-ffmpeg.sh <target>` verifies a pinned SHA-256 and stages `dist/ffmpeg-<target>/`;
+`scripts/fetch-ffmpeg.sh <target>` verifies a pinned SHA-256 and stages `dist/ffmpeg-<target>/` (the archives are
+mirrored in this repository's `ffmpeg-9.1` prerelease so a provider's rate limit cannot block a release);
 `scripts/stage-ffmpeg.sh <triple>` copies binary + `LICENSE.txt` + `SOURCE.txt` to `dist/ffmpeg/`, the directory
 `tauri.conf.json` bundles as `ffmpeg/`. The macOS binaries are ad-hoc signed during staging so Apple silicon can run
 the nested executable.

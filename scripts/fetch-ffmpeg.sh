@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Downloads the pinned FFmpeg 9.1 executable for a desktop target into dist/ffmpeg-<target>/ and verifies its SHA-256.
 #
-# The builds are GPLv3 (FFmpeg is invoked as a separate process; see THIRD_PARTY_NOTICES.md). The Windows URL is
-# gyan.dev's mutable "release-essentials" pointer: the checksum is the pin, so an upstream refresh fails the build
-# until this file is updated deliberately.
+# The builds are GPLv3 (FFmpeg is invoked as a separate process; see THIRD_PARTY_NOTICES.md). The archives are
+# mirrored in this repository's `ffmpeg-9.1` prerelease so CI does not depend on the providers' rate limits; the
+# checksums below are the upstream archives' hashes, so a changed mirror fails the build deliberately.
 set -euo pipefail
 
 version="9.1"
@@ -11,17 +11,17 @@ target="${1:-darwin-arm64}"
 
 case "$target" in
   darwin-arm64)
-    url="https://www.osxexperts.net/ffmpeg91arm.zip"
+    url="https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-arm64.zip"
     sha="2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a"
     binary="ffmpeg"
     ;;
   darwin-x64)
-    url="https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip"
+    url="https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-x64.zip"
     sha="9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a"
     binary="ffmpeg"
     ;;
   win32-x64)
-    url="https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+    url="https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1-win32-x64.zip"
     sha="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
     binary="ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"
     ;;
