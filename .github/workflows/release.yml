@@ -193,6 +193,14 @@ jobs:
       - name: stage the bundled slskd
         run: bash scripts/stage-sidecar.sh "$SIDECAR_TARGET"
 
+      - name: stage the bundled ffmpeg
+        run: bash scripts/stage-ffmpeg.sh "$SIDECAR_TARGET"
+
+      # The exact binary the app will run: version, thumbnail, remux and attached-cover embedding.
+      # This is the check the old yupload bundling missed on Windows.
+      - name: verify bundled ffmpeg
+        run: bash scripts/check-bundled-ffmpeg.sh
+
       # The one Windows-only code path that cannot be proved on macOS: the job-object sidecar.
       - name: Windows engine smoke (real slskd.exe)
         if: runner.os == 'Windows'
@@ -212,6 +220,13 @@ jobs:
       - name: packaged boot smoke
         if: runner.os == 'macOS'
         run: node scripts/verify-packaged-boot.ts "target/$SIDECAR_TARGET/release/bundle/macos/darksoulseek.app"
+
+      # Windows has no packaged smoke; prove both resources landed where the installer reads them.
+      - name: packaged resources (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          test -f "target/$SIDECAR_TARGET/release/slskd/slskd.exe"
+          test -f "target/$SIDECAR_TARGET/release/ffmpeg/ffmpeg.exe"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -334,6 +349,15 @@ jobs:
           # upload-artifact keeps each desktop bundle under dmg/ nsis/ msi/; flatten before publishing.
           mkdir -p assets
           find release -type f -exec cp {} assets/ \;
+
+      - name: add third-party notices and ffmpeg source
+        run: |
+          set -euo pipefail
+          cp THIRD_PARTY_NOTICES.md assets/
+          curl -fsSL -o assets/ffmpeg-9.1.tar.xz \
+            https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1.tar.xz
+          echo "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  assets/ffmpeg-9.1.tar.xz" \
+            | sha256sum -c -
           (cd assets && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
           ls -lh assets
 

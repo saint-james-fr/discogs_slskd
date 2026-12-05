@@ -17,7 +17,7 @@ use dss_testkit::{
 };
 #[cfg(debug_assertions)]
 use dss_testkit::{PEER_CONTROL_ADDR, peer_control, serve_peer_control};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 #[cfg(debug_assertions)]
@@ -34,6 +34,31 @@ pub(crate) type AppConnect = FakeConnect;
 )]
 pub(crate) fn data_dir(_handle: &AppHandle) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/scratch"))
+}
+
+/// Scratch runs against the same bundled ffmpeg when a dev build has one staged.
+pub(crate) fn install_ffmpeg(handle: &AppHandle) {
+    let name = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+    let path = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../dist/ffmpeg")
+            .join(name)
+    } else {
+        handle
+            .path()
+            .resource_dir()
+            .unwrap_or_default()
+            .join("ffmpeg")
+            .join(name)
+    };
+    if path.is_file() {
+        info!(path = %path.display(), "using the bundled ffmpeg");
+        dss_core::library::set_bundled_ffmpeg(path);
+    }
 }
 
 /// Never the user's keychain: a file next to the scratch database, so a restart stays connected.

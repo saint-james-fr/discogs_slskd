@@ -38,6 +38,10 @@ bindings:
 sidecar target="":
     scripts/stage-sidecar.sh {{ target }}
 
+# Stage the pinned ffmpeg where tauri.conf.json bundles it (host target by default; pass a Rust triple for CI).
+ffmpeg target="":
+    scripts/stage-ffmpeg.sh {{ target }}
+
 sync-version:
     scripts/sync-version.sh
 
