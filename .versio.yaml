@@ -1,6 +1,6 @@
 options:
   # Last released tag: 2.0.1+ is computed from here.
-  prev_tag: "v2.0.0"
+  prev_tag: "v2.1.0"
 
 projects:
   - name: "darksoulseek"

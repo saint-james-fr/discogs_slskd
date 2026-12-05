@@ -1,6 +1,6 @@
 # Bundle FFmpeg in the desktop builds (2.1.0)
 
-**Status:** implemented (2026-12-05)  
+**Status:** released 2026-12-05 (v2.1.0)  
 **Issue:** #50  
 **Related:** [first-release-pipeline](2026-12-04-first-release-pipeline-plan.md)
 
