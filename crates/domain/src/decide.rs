@@ -1,15 +1,16 @@
 use std::collections::HashSet;
 
 use crate::acquire::{
-    cancel_transfer, cancel_transfers, download_best, download_best_anyway, download_picks,
-    download_tracks, local_file_filed, track_filed, track_repathed, transfer_observed,
+    cancel_transfer, cancel_transfers, clear_stale_file, download_best, download_best_anyway,
+    download_picks, download_tracks, local_file_filed, track_filed, track_repathed,
+    transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{
     retries_exhausted, search_finished, search_jobs, search_track_now, stop_hunt,
 };
 use crate::input::{FetchedRelease, FetchedTrack, Input, ListedRelease, PickedFolder};
-use crate::release::{HuntState, Release, Scope, Track, TrackOutcome};
+use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, TransferState};
 use crate::source::{FoundBy, Source};
 use crate::values::{DiscogsId, Position};
 
@@ -58,6 +59,9 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
             path,
         } => local_file_filed(release, &position, file, &album_folder, &path),
         Input::TrackRepathed { position, path } => track_repathed(release, &position, &path),
+        Input::ClearStaleFile { position } => clear_stale_file(release, &position),
+        Input::RemoveTrack { position, file } => remove_track(release, &position, file),
+        Input::FiledFilesDeleted { positions } => Ok(filed_files_deleted(release, &positions)),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));
@@ -85,6 +89,98 @@ fn end_hunt_when_nothing_is_missing(mut decision: Decision) -> Decision {
         decision.history.push(History::HuntEnded);
     }
     decision
+}
+
+/// The user removed a row from the release. A live or still-filing transfer refuses: cancelling is its own action,
+/// and dropping the row underneath it would leave a job reporting on a track nobody lists.
+fn remove_track(release: &Release, position: &Position, file: bool) -> Result<Decision, Rejected> {
+    if release.track(position).is_none() {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    }
+    if release.transfers.iter().any(|transfer| {
+        &transfer.track == position && !matches!(transfer.state, TransferState::Failed(_))
+    }) {
+        return Err(Rejected::TrackTransferring(position.clone()));
+    }
+    let mut next = release.clone();
+    next.tracks.retain(|track| &track.position != position);
+    next.transfers
+        .retain(|transfer| &transfer.track != position);
+    next.sources.retain(
+        |source| !matches!(&source.found_by, FoundBy::TrackSearch(found) if found == position),
+    );
+    let mut withdraw = vec![JobPayload::TrackSearch {
+        release: release.id,
+        track: position.clone(),
+    }];
+    // A completed download whose file job has not run yet would otherwise fail against a row that is gone.
+    for transfer in release
+        .transfers
+        .iter()
+        .filter(|transfer| &transfer.track == position)
+    {
+        withdraw.push(JobPayload::FileTrack {
+            release: release.id,
+            transfer: transfer.id.clone(),
+            position: position.clone(),
+            remote_path: String::new(),
+        });
+    }
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw,
+        peer_signals: Vec::new(),
+        history: vec![History::TrackRemoved {
+            position: position.clone(),
+            file,
+        }],
+    })
+}
+
+/// The user deleted filed copies. Every listed position that is still filed becomes missing; the rows stay, wanted.
+fn filed_files_deleted(release: &Release, positions: &[Position]) -> Decision {
+    let mut next = release.clone();
+    let mut cleared = Vec::new();
+    let mut withdraw = Vec::new();
+    for position in positions {
+        let Some(track) = next.track(position) else {
+            continue;
+        };
+        if !track.outcome.is_filed() {
+            continue;
+        }
+        // A completed download waiting to be filed would put the file back after the user deleted it.
+        for transfer in next
+            .transfers
+            .iter()
+            .filter(|transfer| &transfer.track == position)
+        {
+            withdraw.push(JobPayload::FileTrack {
+                release: release.id,
+                transfer: transfer.id.clone(),
+                position: position.clone(),
+                remote_path: String::new(),
+            });
+        }
+        for track in &mut next.tracks {
+            if &track.position == position {
+                track.outcome = TrackOutcome::Missing;
+                break;
+            }
+        }
+        cleared.push(position.clone());
+    }
+    if cleared.is_empty() {
+        return Decision::unchanged(release);
+    }
+    Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw,
+        peer_signals: Vec::new(),
+        history: vec![History::FiledFilesDeleted { positions: cleared }],
+    }
 }
 
 fn check_discogs(release: &Release, incoming: DiscogsId) -> Result<(), Rejected> {

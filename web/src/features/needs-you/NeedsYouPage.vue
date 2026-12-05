@@ -9,8 +9,8 @@ import { compareReleaseRows, parseSortParam, sortOptionsForFields } from "@/shar
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiReleaseRow from "@/shared/ui/UiReleaseRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
@@ -109,11 +109,24 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
     acting.value = null;
   }
 };
+
+/** The shared row, with Needs you's three tracks. A lane with several actions puts them under the record on a phone. */
+const rowGrid =
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row)_minmax(0,1fr)]";
 </script>
 
 <template>
-  <section class="needs-you" aria-labelledby="needs-you-title" :aria-busy="needsYou.isPending.value">
-    <UiPageHeader :title="info?.label ?? 'Needs you'" title-id="needs-you-title" />
+  <section
+    class="needs-you grid gap-lg"
+    aria-labelledby="needs-you-title"
+    :aria-busy="needsYou.isPending.value"
+  >
+    <UiPageHeader
+      eyebrow="Needs you"
+      :title="info?.label ?? 'Needs you'"
+      title-id="needs-you-title"
+      :description="info?.why"
+    />
     <UiSkeleton v-if="needsYou.isPending.value" shape="row" :lines="3" />
     <UiEmptyState
       v-else-if="needsYou.isError.value"
@@ -133,7 +146,7 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
       <UiFilterRow label="Needs you filters">
         <UiTextField
           v-model="filter"
-          class="search"
+          class="flex-[1_1_240px]"
           label="Filter by artist or title"
           hide-label
           type="search"
@@ -148,7 +161,6 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
       <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
 
       <p v-if="actError" role="alert">{{ actError }}</p>
-      <p class="lane-why">{{ info.why }}</p>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
       <!-- A filter that matches nothing is not an empty lane: say which, and offer the way back. -->
       <UiEmptyState
@@ -159,63 +171,38 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
       >
         <UiButton size="sm" @click="filter = ''">Clear filter</UiButton>
       </UiEmptyState>
-      <ul v-else class="lane-rows" :aria-label="info.label">
+      <ul v-else class="lane-rows m-0 grid list-none divide-y divide-line p-0" :aria-label="info.label">
         <li v-for="row in shown" :key="`${String(row.release)}-${row.tracks.join('-')}`">
-          <UiReleaseRow
+          <UiListRow
             :to="{ name: 'release', params: { id: row.release } }"
             :thumb-url="row.thumbUrl"
             :artist="row.artist"
             :title="row.title"
             :meta="trackLine(row, current)"
+            reveal-action
+            stack-action
+            :class="rowGrid"
           >
             <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>
-              <span class="lane-actions">
+              <span class="flex gap-xs max-shell:gap-lg">
                 <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"
                   >Hunt again</UiButton
                 >
                 <UiButton v-if="current === 'not_found_yet'" size="sm" @click.prevent.stop="act(row, 'stop')"
                   >Stop</UiButton
                 >
-                <UiButton variant="plain" size="sm" @click.prevent.stop="act(row, 'skip')">Skip</UiButton>
+                <UiButton
+                  variant="plain"
+                  size="sm"
+                  class="max-shell:min-h-(--size-tap)"
+                  @click.prevent.stop="act(row, 'skip')"
+                  >Skip</UiButton
+                >
               </span>
             </template>
-          </UiReleaseRow>
+          </UiListRow>
         </li>
       </ul>
     </template>
   </section>
 </template>
-
-<style scoped>
-.needs-you {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.lane-why {
-  margin: 0;
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-2);
-}
-
-/* The search takes the line's spare width, so the filter row is one row at every window size. Uncapped, or the
-   chips stop short of the right edge while the order line below reaches it. */
-.search {
-  flex: 1 1 240px;
-}
-
-.lane-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.lane-rows li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-
-.lane-actions {
-  display: flex;
-  gap: var(--space-xs);
-}
-</style>

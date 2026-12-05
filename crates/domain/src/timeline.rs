@@ -32,12 +32,16 @@ impl AttemptKind {
             History::DownloadQueued { .. }
             | History::FailedOver { .. }
             | History::TransferFailed { .. } => Self::Download,
-            History::TrackFiled { .. } | History::TrackRepathed { .. } => Self::File,
+            History::TrackFiled { .. }
+            | History::TrackRepathed { .. }
+            | History::StaleFileCleared { .. } => Self::File,
             // A summary is not an attempt; it stands for attempts already compacted.
             History::Listed { .. }
             | History::TracklistFetched { .. }
             | History::CatalogChanged
             | History::TrackWantedChanged { .. }
+            | History::TrackRemoved { .. }
+            | History::FiledFilesDeleted { .. }
             | History::HuntStarted
             | History::HuntEnded
             | History::HuntStopped
@@ -149,6 +153,7 @@ fn line_of(entry: &History) -> String {
         }
         History::TrackFiled { position } => format!("filed {position:?}"),
         History::TrackRepathed { position } => format!("renamed {position:?}"),
+        History::StaleFileCleared { position } => format!("cleared stale path for {position:?}"),
         History::TransfersCancelled => "downloads cancelled".to_owned(),
         History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
         History::Listed { scope } => format!("listed as {scope:?}"),
@@ -166,6 +171,17 @@ fn line_of(entry: &History) -> String {
                 if *wanted { "wanted" } else { "unticked" }
             )
         }
+        History::TrackRemoved { position, file } => {
+            if *file {
+                format!("removed {position:?} (file deleted)")
+            } else {
+                format!("removed {position:?}")
+            }
+        }
+        History::FiledFilesDeleted { positions } => match positions.as_slice() {
+            [position] => format!("deleted file for {position:?}"),
+            positions => format!("deleted files for {} tracks", positions.len()),
+        },
         History::HuntStarted => "hunting".to_owned(),
         History::HuntEnded => "hunt ended".to_owned(),
         History::HuntStopped => "hunt stopped".to_owned(),

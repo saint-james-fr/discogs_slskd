@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type ScheduleDto } from "@/shared/ipc";
@@ -68,7 +68,7 @@ const toggleAuto = () => {
   saveStage.mutate({ autoSearch: next, autoTransfer: next });
 };
 
-/** The window editor works on a copy until saved, so a half-edited window never changes behaviour. */
+/** The window editor works on a copy while it edits, then saves it after a short pause. */
 const draft = ref<ScheduleDto | null>(null);
 
 watch(
@@ -96,6 +96,7 @@ const range = computed({
       startMinute: next.start,
       endMinute: next.end === 24 * 60 ? 0 : next.end,
     };
+    queueSave();
   },
 });
 
@@ -120,15 +121,35 @@ const dirty = computed(() => {
   );
 });
 
-const saveDraft = () => {
-  if (draft.value !== null) {
-    saveSchedule.mutate(draft.value);
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** There is no Save button: a change settles, then the window saves itself. */
+function queueSave() {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
   }
-};
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined;
+    if (dirty.value && draft.value !== null) {
+      saveSchedule.mutate({ ...draft.value, days: [...draft.value.days] });
+    }
+  }, 350);
+}
+
+onBeforeUnmount(() => {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+  }
+  // Leaving the page is not a reason to lose the last edit.
+  if (dirty.value && draft.value !== null) {
+    saveSchedule.mutate({ ...draft.value, days: [...draft.value.days] });
+  }
+});
 
 const fullDay = () => {
   if (draft.value !== null) {
     draft.value = { ...draft.value, startMinute: 0, endMinute: 0 };
+    queueSave();
   }
 };
 
@@ -137,6 +158,7 @@ const toggleDay = (index: number) => {
     const days = [...draft.value.days];
     days[index] = !days[index];
     draft.value = { ...draft.value, days };
+    queueSave();
   }
 };
 
@@ -160,7 +182,12 @@ const error = computed(() => {
 
 <template>
   <section class="auto" aria-labelledby="auto-title" :aria-busy="auto.isPending.value">
-    <UiPageHeader title="Auto" title-id="auto-title" />
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Auto"
+      title-id="auto-title"
+      description="Hunt and download on a schedule, or keep both manual."
+    />
     <UiEmptyState
       v-if="auto.isError.value"
       icon="alert"
@@ -173,23 +200,22 @@ const error = computed(() => {
 
       <!-- The one action that changes everything comes first: the settings below describe what it will do. -->
       <section class="panel hero" :data-on="autoOn ? 'true' : 'false'" aria-label="Automation">
-        <button
-          type="button"
-          class="master"
-          role="switch"
-          :aria-checked="autoOn"
-          :aria-label="autoOn ? 'Turn automation off' : 'Turn automation on'"
-          :aria-busy="saveStage.isPending.value"
-          :disabled="saveStage.isPending.value"
-          @click="toggleAuto"
-        >
+        <div class="auto-status">
           <span class="master-copy">
             <span class="kicker">Automation</span>
             <span class="master-state">{{ autoOn ? "On" : "Off" }}</span>
             <span class="master-line">{{ stagesLine(view) }}</span>
           </span>
-          <span class="master-track" aria-hidden="true"><span class="master-knob" /></span>
-        </button>
+          <UiSwitch
+            hide-label
+            size="lg"
+            label="Automation"
+            :aria-label="autoOn ? 'Turn automation off' : 'Turn automation on'"
+            :model-value="autoOn"
+            :disabled="saveStage.isPending.value"
+            @update:model-value="toggleAuto"
+          />
+        </div>
         <p v-if="pauseLine" class="pause" role="status">
           <UiPill tone="warn">Paused</UiPill>
           <span>{{ pauseLine }}</span>
@@ -242,7 +268,9 @@ const error = computed(() => {
           </div>
           <div class="window-head">
             <p class="window-line">{{ draft ? windowLine(draft) : "" }}</p>
-            <UiButton variant="plain" size="sm" @click="fullDay">Full day</UiButton>
+            <UiButton variant="plain" size="sm" class="max-shell:min-h-(--size-tap)" @click="fullDay"
+              >Full day</UiButton
+            >
           </div>
           <div v-if="draft" class="window-editor">
             <ScheduleRange v-model="range" />
@@ -259,16 +287,6 @@ const error = computed(() => {
                 {{ day }}
               </button>
             </div>
-            <UiButton
-              class="window-save"
-              variant="primary"
-              size="sm"
-              :disabled="!dirty"
-              :busy="saveSchedule.isPending.value"
-              @click="saveDraft"
-            >
-              Save window
-            </UiButton>
           </div>
         </section>
       </div>
@@ -285,6 +303,7 @@ const error = computed(() => {
 
 .panel {
   display: grid;
+  align-content: start;
   gap: var(--space-md);
   padding: var(--space-xl);
   border: var(--border-hairline) solid var(--color-line);
@@ -295,46 +314,19 @@ const error = computed(() => {
 .hero {
   gap: var(--space-md);
   padding: var(--space-lg) var(--space-xl);
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
+  transition: border-color var(--duration-fast) var(--ease-out);
 }
 
 .hero[data-on="true"] {
   border-color: var(--color-accent-line);
-  background-color: var(--color-accent-soft);
 }
 
-.master {
+/* One status row, a real macOS switch: the page is a setting, not a dashboard. */
+.auto-status {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-lg);
-  width: 100%;
-  margin: 0;
-  padding: var(--space-sm) var(--space-md);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    transform var(--duration-press) var(--ease-out);
-}
-
-.master:hover {
-  background-color: var(--color-hover);
-}
-
-.master:active {
-  transform: scale(0.995);
-}
-
-.master:disabled {
-  cursor: default;
-  opacity: var(--opacity-dimmed);
 }
 
 .master-copy {
@@ -354,46 +346,15 @@ const error = computed(() => {
 
 .master-state {
   color: var(--color-fg);
-  font-size: var(--font-size-title-1);
+  font-size: var(--font-size-title-2);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-1);
+  line-height: var(--line-height-title-2);
 }
 
 .master-line {
   color: var(--color-fg-2);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
-}
-
-.master-track {
-  position: relative;
-  flex-shrink: 0;
-  width: 96px;
-  height: 54px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-panel-3);
-  box-shadow: var(--shadow-inset);
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.hero[data-on="true"] .master-track {
-  background-color: var(--color-accent-fill);
-}
-
-.master-knob {
-  position: absolute;
-  inset-block-start: 5px;
-  inset-inline-start: 5px;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-knob);
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.hero[data-on="true"] .master-knob {
-  transform: translateX(42px);
 }
 
 .pause {
@@ -409,7 +370,7 @@ const error = computed(() => {
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
-  align-items: start;
+  align-items: stretch;
   gap: var(--space-lg);
 }
 
@@ -517,13 +478,18 @@ const error = computed(() => {
   justify-self: start;
 }
 
-@media (width <= 900px) {
+@media (width < 56.25rem) {
   .grid {
     grid-template-columns: 1fr;
   }
+
+  .day {
+    min-height: var(--size-tap);
+    min-inline-size: var(--size-tap);
+  }
 }
 
-@media (width <= 640px) {
+@media (width < 56.25rem) {
   .hero {
     padding: var(--space-md) var(--space-lg);
   }

@@ -6,7 +6,8 @@
  * showing — the lookup is stored by the backend, not replayed. Leaving the page and coming back keeps the results
  * (`manual-store.ts` owns them), which is the difference between a search and a form.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import {
   commands,
@@ -18,6 +19,7 @@ import {
 } from "@/shared/ipc";
 import { TIERS } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
@@ -29,7 +31,7 @@ import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
 import DiscogsLinkField from "./DiscogsLinkField.vue";
 import ManualResultRow from "./ManualResultRow.vue";
-import { canSearch, catalogLine, matchLine, wordsOf } from "./manual-search";
+import { canSearch, catalogLine, deepLinkFromQuery, matchLine, wordsOf } from "./manual-search";
 import { manualState } from "./manual-store";
 
 const state = manualState;
@@ -179,6 +181,50 @@ const newRequest = (): string =>
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+const route = useRoute();
+const router = useRouter();
+
+/** The last link this page applied, so re-rendering cannot start the same search twice. */
+const appliedLink = ref("");
+let pendingRun: (() => void) | undefined;
+
+/**
+ * A release row's Manual search arrives as `?artist=…&track=…&run=1`: fill the three fields, reset the previous
+ * answer, start the search when asked, then drop the query so Back or reload does not replay it.
+ */
+const applyDeepLink = (startRun = true) => {
+  const link = deepLinkFromQuery(route.query);
+  if (link === null) {
+    return;
+  }
+  // Always strip the query, even when this exact link was already applied: a reload must not replay it.
+  void router.replace({ name: "manual-search" });
+  const key = JSON.stringify([link.fields, link.run]);
+  if (appliedLink.value === key) {
+    return;
+  }
+  appliedLink.value = key;
+  state.requestId = "";
+  state.searching = false;
+  state.fields.artist = link.fields.artist;
+  state.fields.title = link.fields.title;
+  state.fields.track = link.fields.track;
+  state.linked = null;
+  state.result = null;
+  state.error = "";
+  state.statusLine = "";
+  state.expanded = null;
+  state.downloads = {};
+  state.peers = 0;
+  if (link.run) {
+    if (startRun) {
+      void run();
+    } else {
+      pendingRun = () => void run();
+    }
+  }
+};
+
 const run = async () => {
   if (!canSearch(fields) || state.searching) {
     return;
@@ -245,6 +291,8 @@ let stopListening: (() => void) | undefined;
 let unmounted = false;
 
 onMounted(async () => {
+  // Seed the fields immediately; only the search itself waits for the progress listener below.
+  applyDeepLink(false);
   const unlisten = await events.lookupProgress.listen(({ payload }) => {
     if (payload.requestId !== state.requestId) {
       return;
@@ -262,10 +310,22 @@ onMounted(async () => {
   });
   if (unmounted) {
     unlisten();
-  } else {
-    stopListening = unlisten;
+    return;
   }
+  stopListening = unlisten;
+  // Start the linked search only after progress events are being heard.
+  pendingRun?.();
+  pendingRun = undefined;
 });
+
+watch(
+  () => route.query,
+  () => {
+    if (route.name === "manual-search") {
+      applyDeepLink();
+    }
+  },
+);
 
 onBeforeUnmount(() => {
   unmounted = true;
@@ -275,7 +335,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="manual" aria-labelledby="manual-title">
-    <UiPageHeader title="Manual search" title-id="manual-title">
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Manual search"
+      title-id="manual-title"
+      description="Search Soulseek by artist, release or track, then take a folder."
+    >
       <template #status>
         <UiButton v-if="hasSomething" variant="plain" size="sm" @click="clearAll">Clear</UiButton>
       </template>
@@ -338,16 +403,20 @@ onBeforeUnmount(() => {
       </UiButton>
     </form>
 
-    <div v-if="linked" class="linked">
-      <UiCover :url="linked.thumbUrl" size="sm" />
-      <span class="linked-main">
-        <span class="linked-name">{{ linked.artist }} — {{ linked.title }}</span>
-        <span v-if="linked.line || linked.tracks !== null" class="linked-meta">
-          {{ linked.line }}
-          <template v-if="linked.tracks !== null"> · {{ linked.tracks }} tracks</template>
-        </span>
-      </span>
-    </div>
+    <UiChoiceCard
+      v-if="linked"
+      :title="`${linked.artist} — ${linked.title}`"
+      :meta="
+        [linked.line, linked.tracks !== null ? `${String(linked.tracks)} tracks` : null]
+          .filter((part): part is string => part !== null && part !== '')
+          .join(' · ') || undefined
+      "
+      selected
+    >
+      <template #leading>
+        <UiCover :url="linked.thumbUrl" size="sm" />
+      </template>
+    </UiChoiceCard>
 
     <UiVisuallyHidden>
       <span role="status">{{ state.statusLine }}</span>
@@ -355,6 +424,13 @@ onBeforeUnmount(() => {
 
     <UiProgress v-if="waitingForFirstResult" :detail="peersSoFar" />
     <p v-if="state.error" class="error" role="alert">{{ state.error }}</p>
+
+    <UiEmptyState
+      v-if="state.result === null && !state.searching"
+      icon="search"
+      title="Find a folder on Soulseek"
+      body="Search by artist and release, or add a track. Result folders stay here when you leave the page."
+    />
 
     <template v-if="state.result !== null">
       <p v-if="retriedQuery" class="note" role="status">
@@ -409,38 +485,6 @@ onBeforeUnmount(() => {
 
 .track {
   flex: 1 1 150px;
-}
-
-.linked {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm);
-  border: var(--border-hairline) solid var(--color-line);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel);
-}
-
-.linked-main {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.linked-name,
-.linked-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.linked-name {
-  font-weight: var(--font-weight-medium);
-}
-
-.linked-meta {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
 }
 
 .note {

@@ -1,0 +1,363 @@
+# Ship: verify the tree, build the desktop for macOS (arm64 + x64) and Windows, build the daemon binaries,
+# build the server image, then publish everything to the GitHub Release for the tag.
+#
+# The tag is the release identity: `v<VERSION>` must equal the tag, and every job builds the same commit SHA that
+# `prepare` resolved. A tag push publishes; a manual dispatch is the rehearsal (publish=false by default).
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (default: v<VERSION> from the selected ref; leave empty for a rehearsal)"
+        required: false
+        type: string
+      publish:
+        description: "Create/update and publish the GitHub Release"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: prepare release
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      sha: ${{ steps.meta.outputs.sha }}
+      publish: ${{ steps.meta.outputs.publish }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: resolve tag, version and commit
+        id: meta
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_PUBLISH: ${{ github.event.inputs.publish }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="${INPUT_TAG:-v$version}"
+          if [[ "$tag" != "v$version" ]]; then
+            echo "tag $tag does not match VERSION (v$version)" >&2
+            exit 1
+          fi
+          if [[ "$EVENT" == "push" ]]; then
+            if [[ "$REF_NAME" != "$tag" ]]; then
+              echo "tag push $REF_NAME does not match VERSION (v$version)" >&2
+              exit 1
+            fi
+            publish=true
+          else
+            publish="${INPUT_PUBLISH:-false}"
+            if [[ "$publish" == "true" ]]; then
+              git rev-parse --verify "$tag^{commit}" >/dev/null
+            fi
+          fi
+          prerelease=false
+          [[ "$tag" == *-* ]] && prerelease=true
+          sha="$(git rev-parse HEAD)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "releasing $tag from $sha (publish=$publish)" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: verify release gate
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: verify
+
+      - uses: extractions/setup-just@v3
+      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@cargo-deny
+
+      - name: Linux deps (linker, ffmpeg, Tauri)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mold ffmpeg
+          bash scripts/ci-setup.sh
+
+      - name: cargo-machete
+        run: |
+          if ! command -v cargo-machete >/dev/null; then
+            cargo install cargo-machete --version 0.9.1 --locked
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+
+      - name: yarn install
+        working-directory: web
+        run: yarn install --frozen-lockfile
+
+      - name: just verify-release
+        run: just verify-release
+
+  desktop:
+    name: desktop (${{ matrix.label }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            bundles: app dmg
+          - label: macOS x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            bundles: app dmg
+          - label: Windows x64
+            os: windows-2022
+            target: x86_64-pc-windows-msvc
+            bundles: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      # The sidecar target names are slskd's; stage-sidecar.sh maps the Rust triple.
+      SIDECAR_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.target }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+
+      - uses: taiki-e/install-action@nextest
+        if: runner.os == 'Windows'
+
+      - name: yarn install
+        working-directory: web
+        run: yarn install --frozen-lockfile
+
+      - name: stage the bundled slskd
+        run: bash scripts/stage-sidecar.sh "$SIDECAR_TARGET"
+
+      # The one Windows-only code path that cannot be proved on macOS: the job-object sidecar.
+      - name: Windows engine smoke (real slskd.exe)
+        if: runner.os == 'Windows'
+        run: cargo nextest run -p dss-core --test engine_sidecar_windows --run-ignored all --no-tests=fail
+
+      - name: build desktop bundles
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+        run: |
+          args=(--target "$SIDECAR_TARGET" --ci)
+          if [[ -n "$BUNDLES" ]]; then
+            read -r -a bundle_list <<< "$BUNDLES"
+            args+=(--bundles "${bundle_list[@]}")
+          fi
+          node web/node_modules/@tauri-apps/cli/tauri.js build "${args[@]}"
+
+      - name: packaged boot smoke
+        if: runner.os == 'macOS'
+        run: node scripts/verify-packaged-boot.ts "target/$SIDECAR_TARGET/release/bundle/macos/darksoulseek.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/bundle/**/*.dmg
+            target/${{ matrix.target }}/release/bundle/**/*.msi
+            target/${{ matrix.target }}/release/bundle/**/*.exe
+          if-no-files-found: error
+
+  daemon:
+    name: daemon (${{ matrix.label }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x64
+            os: ubuntu-24.04
+            binary: darksoulseekd
+            asset: darksoulseekd-linux-x64.tar.gz
+          - label: macOS arm64
+            os: macos-15
+            binary: darksoulseekd
+            asset: darksoulseekd-macos-arm64.tar.gz
+          - label: macOS x64
+            os: macos-15-intel
+            binary: darksoulseekd
+            asset: darksoulseekd-macos-x64.tar.gz
+          - label: Windows x64
+            os: windows-2022
+            binary: darksoulseekd.exe
+            asset: darksoulseekd-windows-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: daemon-${{ matrix.os }}
+
+      - name: build the daemon
+        run: cargo build --release --locked -p dss-daemon
+
+      - name: package the daemon
+        run: tar -czf "${{ matrix.asset }}" -C target/release "${{ matrix.binary }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daemon-${{ matrix.os }}-${{ matrix.label }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  container:
+    name: server image
+    needs: [prepare, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/darksoulseek
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build linux/amd64
+        run: docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t "$IMAGE:${{ needs.prepare.outputs.version }}" --load .
+
+      - name: push
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          if [[ "$PRERELEASE" != "true" ]]; then
+            docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+
+  publish:
+    name: publish GitHub Release
+    needs: [prepare, verify, desktop, daemon, container]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: assemble release assets
+        run: |
+          set -euo pipefail
+          # upload-artifact keeps each desktop bundle under dmg/ nsis/ msi/; flatten before publishing.
+          mkdir -p assets
+          find release -type f -exec cp {} assets/ \;
+          (cd assets && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+          ls -lh assets
+
+      - name: create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          notes=".github/release-notes/$TAG.md"
+          edit=(--title "darksoulseek $VERSION")
+          if [[ -f "$notes" ]]; then
+            edit+=(--notes-file "$notes")
+          else
+            edit+=(--generate-notes)
+          fi
+          if [[ "$PRERELEASE" == "true" ]]; then
+            edit+=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber
+            gh release edit "$TAG" "${edit[@]}"
+          else
+            gh release create "$TAG" assets/* --verify-tag "${edit[@]}"
+          fi

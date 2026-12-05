@@ -53,46 +53,6 @@ const sourcesSub = computed(() => {
     :class="{ 'metrics-four': skipped || wanted === 0 }"
     aria-label="Where this release stands"
   >
-    <article class="metric">
-      <p class="label">In library</p>
-      <p class="value">
-        <template v-if="wanted > 0">
-          {{ filed }}
-          <span class="of">of {{ wanted }}</span>
-        </template>
-        <template v-else>—</template>
-      </p>
-      <p v-if="sourceSubline" class="sub">{{ sourceSubline }}</p>
-      <div v-if="wanted > 0" class="meter" aria-hidden="true">
-        <span class="fill" :style="{ width: `${filedPercent}%` }" />
-      </div>
-    </article>
-
-    <button
-      type="button"
-      class="metric metric-action metric-sources"
-      aria-label="Open sources"
-      @click="emit('openSources')"
-    >
-      <p class="label">
-        <UiIcon class="label-icon" name="list" size="sm" aria-hidden="true" />
-        Sources
-      </p>
-      <p class="value">{{ sources }}</p>
-      <p class="sub">{{ sourcesSub }}</p>
-    </button>
-
-    <article class="metric">
-      <p class="label">Best quality</p>
-      <p class="value">{{ bestQuality }}</p>
-    </article>
-
-    <article class="metric">
-      <p class="label">Last search</p>
-      <p class="value">{{ lastWhen ?? "Never" }}</p>
-      <p v-if="lastWhat" class="sub">{{ lastWhat }}</p>
-    </article>
-
     <button
       v-if="!skipped && wanted > 0"
       type="button"
@@ -108,6 +68,45 @@ const sourcesSub = computed(() => {
       </span>
       <p class="value">{{ hunting ? "Hunting" : "Hunt" }}</p>
     </button>
+    <button
+      type="button"
+      class="metric metric-action metric-sources"
+      aria-label="Open sources"
+      @click="emit('openSources')"
+    >
+      <p class="label">
+        <UiIcon class="label-icon" name="list" size="sm" aria-hidden="true" />
+        Sources
+      </p>
+      <p class="value">{{ sources }}</p>
+      <p class="sub">{{ sourcesSub }}</p>
+    </button>
+
+    <article class="metric">
+      <p class="label">In library</p>
+      <p class="value">
+        <template v-if="wanted > 0">
+          {{ filed }}
+          <span class="of">of {{ wanted }}</span>
+        </template>
+        <template v-else>—</template>
+      </p>
+      <p v-if="sourceSubline" class="sub">{{ sourceSubline }}</p>
+      <div v-if="wanted > 0" class="meter" aria-hidden="true">
+        <span class="fill" :style="{ width: `${filedPercent}%` }" />
+      </div>
+    </article>
+
+    <article class="metric">
+      <p class="label">Best quality</p>
+      <p class="value">{{ bestQuality }}</p>
+    </article>
+
+    <article class="metric">
+      <p class="label">Last search</p>
+      <p class="value">{{ lastWhen ?? "Never" }}</p>
+      <p v-if="lastWhat" class="sub">{{ lastWhat }}</p>
+    </article>
   </div>
 </template>
 
@@ -235,17 +234,31 @@ const sourcesSub = computed(() => {
   background-color: var(--color-panel-2);
 }
 
-.metric-hunt.is-hunting .hunt-icon {
-  color: var(--color-accent-fill);
-  border-color: var(--color-accent-line);
-}
-
 .metric-hunt .value {
   font-size: var(--font-size-title-3);
   line-height: var(--line-height-title-3);
 }
 
-@media (width <= 900px) {
+/* A hunt that is running is the page's live action: it reads like the Sources tile at rest, not a quiet tile. */
+.metric-hunt.is-hunting {
+  border-color: var(--color-accent-line);
+  background-color: var(--color-accent-soft);
+}
+
+.metric-hunt.is-hunting .hunt-icon {
+  color: var(--color-accent-fill);
+  border-color: var(--color-accent-line);
+}
+
+.metric-hunt.is-hunting .value {
+  color: var(--color-on-accent-soft);
+}
+
+.metric-hunt.is-hunting:hover:not(:disabled) {
+  background-color: var(--color-accent-soft);
+}
+
+@media (width < 56.25rem) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

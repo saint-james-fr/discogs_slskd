@@ -1,18 +1,8 @@
 <script setup lang="ts">
-import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { RouterLink } from "vue-router";
 
-import type { IconName } from "./icons";
-import type { PillTone } from "./UiPill.vue";
 import UiIcon from "./UiIcon.vue";
-
-/** One cell of the strip: a number and what it counts. `to` makes the cell a link to the list that number means. */
-export type SummaryCell = {
-  label: string;
-  value: number;
-  icon: IconName;
-  tone?: PillTone;
-  to?: RouteLocationRaw;
-};
+import type { SummaryCell } from "./summary-cell";
 
 defineProps<{ cells: readonly SummaryCell[] }>();
 </script>
@@ -30,14 +20,27 @@ defineProps<{ cells: readonly SummaryCell[] }>();
       :key="cell.label"
       class="cell"
       :to="cell.to"
-      :data-action="cell.to ? 'true' : undefined"
+      :data-action="cell.to || (cell.links && cell.links.length > 0) ? 'true' : undefined"
     >
       <span class="glyph" :data-tone="cell.tone ?? 'neutral'" aria-hidden="true">
         <UiIcon :name="cell.icon" />
       </span>
       <span class="text">
         <span class="value">{{ cell.value.toLocaleString() }}</span>
-        <span class="label">{{ cell.label }}</span>
+        <span class="label-row">
+          <span class="label">{{ cell.label }}</span>
+          <span v-if="cell.links && cell.links.length > 0" class="cell-links">
+            <button
+              v-for="link in cell.links"
+              :key="link.label"
+              type="button"
+              class="cell-link"
+              @click.stop.prevent="link.onClick()"
+            >
+              {{ link.label }}
+            </button>
+          </span>
+        </span>
       </span>
     </component>
   </div>
@@ -130,6 +133,13 @@ defineProps<{ cells: readonly SummaryCell[] }>();
   line-height: var(--line-height-title-3);
 }
 
+.label-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
 .label {
   overflow: hidden;
   color: var(--color-fg-2);
@@ -137,5 +147,27 @@ defineProps<{ cells: readonly SummaryCell[] }>();
   line-height: var(--line-height-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cell-links {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2xs);
+}
+
+.cell-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cell-link:hover {
+  color: var(--color-fg);
 }
 </style>

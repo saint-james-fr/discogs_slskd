@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed } from "vue";
 
 import type { ReleaseView } from "@/shared/ipc";
 import type { IconName } from "@/shared/ui/icons";
+import type { MenuItem } from "@/shared/ui/menu";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
-import UiIconButton from "@/shared/ui/UiIconButton.vue";
+import UiMenuButton from "@/shared/ui/UiMenuButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
 import type { PrimaryAction } from "./release-action";
@@ -19,7 +20,7 @@ type HeroAction = {
   run: () => void;
 };
 
-defineProps<{
+const props = defineProps<{
   view: ReleaseView;
   state: { label: string; tone: PillTone };
   meta: readonly string[];
@@ -29,11 +30,30 @@ defineProps<{
   menu: readonly HeroAction[];
   discogsUrl: string | undefined;
   libraryFolder: string | undefined;
+  /** Desktop only: revealing a path needs the shell. Hidden in the browser. */
+  canRevealFolder?: boolean;
 }>();
 
 const emit = defineEmits<{ primary: []; openDiscogs: []; openLibrary: []; close: [] }>();
 
-const open = ref(false);
+const menuItems = computed<MenuItem[]>(() =>
+  props.menu.map(({ key, label, icon, danger }) => {
+    const item: MenuItem = { key, label, icon };
+    if (danger === true) {
+      item.danger = true;
+    }
+    return item;
+  }),
+);
+
+const choose = (key: string) => {
+  const action = props.menu.find((each) => each.key === key);
+  if (action === undefined) {
+    return;
+  }
+  action.run();
+  emit("close");
+};
 </script>
 
 <template>
@@ -51,7 +71,7 @@ const open = ref(false);
       </p>
       <div class="title-row">
         <h1 id="release-title" class="title">{{ view.release.title }}</h1>
-        <span v-if="discogsUrl || libraryFolder" class="title-links">
+        <span v-if="discogsUrl || (libraryFolder && canRevealFolder)" class="title-links">
           <button
             v-if="discogsUrl"
             type="button"
@@ -62,7 +82,7 @@ const open = ref(false);
             <UiIcon name="album" size="sm" />
           </button>
           <button
-            v-if="libraryFolder"
+            v-if="libraryFolder && canRevealFolder"
             type="button"
             class="title-link"
             aria-label="Show album folder"
@@ -76,51 +96,21 @@ const open = ref(false);
       <ul v-if="meta.length > 0" class="meta" aria-label="Release details">
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
-
-      <div class="actions" @keydown.esc="open = false">
-        <div class="action-cluster">
-          <UiButton
-            v-if="primary.kind !== 'none'"
-            class="primary-action"
-            variant="primary"
-            size="md"
-            :icon="primaryIcon"
-            :busy="primaryBusy"
-            @click="emit('primary')"
-          >
-            {{ primary.label }}
-          </UiButton>
-          <div class="more" :class="{ 'is-open': open }">
-            <UiIconButton
-              icon="menu"
-              variant="default"
-              :label="open ? 'Close actions' : 'More actions'"
-              :aria-expanded="open"
-              aria-haspopup="menu"
-              @click="open = !open"
-            />
-            <div v-if="open" class="scrim" @click="open = false" />
-            <menu v-if="open" class="menu">
-              <template v-for="(action, index) in menu" :key="action.key">
-                <hr v-if="action.danger && index > 0" class="menu-sep" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="menu-item"
-                  :class="{ 'menu-item-danger': action.danger }"
-                  @click="
-                    action.run();
-                    open = false;
-                    emit('close');
-                  "
-                >
-                  <UiIcon class="menu-icon" :name="action.icon" size="sm" aria-hidden="true" />
-                  <span class="menu-label">{{ action.label }}</span>
-                </button>
-              </template>
-            </menu>
-          </div>
-        </div>
+    </div>
+    <div class="actions">
+      <div class="action-cluster">
+        <UiButton
+          v-if="primary.kind !== 'none'"
+          class="primary-action"
+          variant="primary"
+          size="md"
+          :icon="primaryIcon"
+          :busy="primaryBusy"
+          @click="emit('primary')"
+        >
+          {{ primary.label }}
+        </UiButton>
+        <UiMenuButton label="More actions" variant="default" :items="menuItems" @select="choose" />
       </div>
     </div>
   </article>
@@ -129,7 +119,7 @@ const open = ref(false);
 <style scoped>
 .hero {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: var(--space-xl);
   padding: var(--space-lg) var(--space-xl);
@@ -213,7 +203,7 @@ const open = ref(false);
 }
 
 .actions {
-  margin-block-start: var(--space-xs);
+  place-self: start end;
 }
 
 .action-cluster {
@@ -234,98 +224,65 @@ const open = ref(false);
   min-height: var(--size-control-md);
 }
 
-.more {
-  position: relative;
-  flex: none;
-}
-
-.more.is-open :deep(.icon-button) {
-  border-color: var(--color-accent-line);
-  background-color: var(--color-panel-2);
-  box-shadow: var(--shadow-focus);
-}
-
-.more.is-open :deep(.icon-button:focus-visible) {
-  outline: none;
-}
-
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
-}
-
-.menu {
-  position: absolute;
-  z-index: calc(var(--z-overlay) + 1);
-  inset-block-start: 0;
-  inset-inline-start: calc(100% + var(--space-xs));
-  display: grid;
-  gap: var(--space-2xs);
-  inline-size: max-content;
-  min-inline-size: 11rem;
-  max-inline-size: min(18rem, 50vw);
-  margin: 0;
-  padding: var(--space-xs);
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
-  box-shadow: var(--shadow-overlay);
-}
-
-.menu-sep {
-  margin: var(--space-2xs) 0;
-  border: 0;
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  inline-size: 100%;
-  min-block-size: var(--size-control-sm);
-  margin: 0;
-  padding: var(--space-xs) var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: var(--color-fg);
-  font: inherit;
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  text-align: start;
-  cursor: pointer;
-}
-
-.menu-item:hover {
-  background-color: var(--color-hover);
-}
-
-.menu-item-danger {
-  color: var(--color-bad);
-}
-
-.menu-item-danger:hover {
-  background-color: var(--color-bad-soft);
-}
-
-.menu-icon {
-  flex: none;
-  color: var(--color-fg-2);
-}
-
-.menu-item-danger .menu-icon {
-  color: var(--color-bad);
-}
-
-.menu-label {
-  min-width: 0;
-}
-
-@media (width <= 700px) {
+/* Narrow: the classic mobile release header — full-width square artwork, then everything else beneath it. The card
+   keeps the art edge-to-edge (clipped by its own radius); the text and actions get the padding instead. */
+@media (width < 56.25rem) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-md);
+    padding: 0 0 var(--space-md);
+  }
+
+  /* Full-bleed art: its top corners take the card's radius, the bottom stays square where the details begin. The hero
+     itself must not clip, because the overflow menu hangs below the action row. */
+  .hero > .cover {
+    inline-size: 100%;
+    block-size: auto;
+    aspect-ratio: 1;
+    border-start-start-radius: var(--radius-md);
+    border-start-end-radius: var(--radius-md);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .body,
+  .actions {
+    padding-inline: var(--space-md);
+  }
+
+  /* The detail chips wrap rather than forcing the body column wider than the phone. */
+  .meta li {
+    white-space: normal;
+  }
+
+  .title {
+    font-size: var(--font-size-title-2);
+    line-height: var(--line-height-title-2);
+  }
+
+  .title-link {
+    inline-size: var(--size-tap);
+    block-size: var(--size-tap);
+  }
+
+  .actions {
+    grid-column: 1;
+    place-self: stretch;
+  }
+
+  .action-cluster {
+    inline-size: 100%;
+    justify-content: flex-end;
+    gap: var(--space-lg);
+  }
+
+  /* The primary action takes the room: a wide Download beside the 44px overflow button. */
+  .action-cluster :deep(.primary-action) {
+    flex: 1 1 auto;
+  }
+
+  .action-cluster :deep(.primary-action.button) {
+    height: var(--size-tap);
   }
 }
 </style>

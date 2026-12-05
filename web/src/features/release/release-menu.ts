@@ -1,7 +1,8 @@
 import type { PrimaryKind } from "./release-action";
 import type { ReleaseView } from "@/shared/ipc";
 
-export type MenuActionKey = "skip" | "cancel" | "anyway" | "check" | "repick" | "remove";
+export type MenuActionKey =
+  "skip" | "cancel" | "anyway" | "check" | "manual" | "repick" | "delete-files" | "remove";
 
 export type MenuContext = {
   skipped: boolean;
@@ -30,8 +31,12 @@ export const menuActionKeys = (ctx: MenuContext): MenuActionKey[] => {
   if (ctx.hasFiled) {
     keys.push("check");
   }
+  keys.push("manual");
   if (ctx.scope === "other") {
     keys.push("repick");
+  }
+  if (ctx.hasFiled) {
+    keys.push("delete-files");
   }
   keys.push("remove");
   return keys;

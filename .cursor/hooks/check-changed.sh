@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# When the agent stops with uncommitted changes, run scoped checks (optional stop hook).
+# Cursor stop hook: run scoped checks when the agent stops with uncommitted changes (see docs/agents/check-pipeline.md).
 input="$(cat)"
 status="$(jq -r '.status // "completed"' <<<"$input")"
 [[ "$status" == "completed" ]] || { echo '{}'; exit 0; }

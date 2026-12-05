@@ -28,6 +28,15 @@ it("keeps a hidden label for screen readers", () => {
   expect(screen.getByRole("combobox", { name: "Genre" })).toBeTruthy();
 });
 
+it("marks a filter that is set apart from one still at its default", () => {
+  render(UiSelect, {
+    props: { label: "Genre", options, modelValue: "Jazz", active: true },
+  });
+
+  const field = screen.getByRole("combobox", { name: "Genre" }).closest("[data-active]");
+  expect(field?.getAttribute("data-active")).toBe("true");
+});
+
 it("passes attributes to the select and placement to the wrapper", () => {
   render(UiSelect, {
     props: { label: "Sort", size: "sm", options, modelValue: "" },

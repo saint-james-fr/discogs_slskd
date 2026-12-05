@@ -12,8 +12,9 @@ use domain::FileId;
 use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
-    CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, album_folder, apply_all,
-    duplicates, filed_tracks, plan_for, repointed, same_track_name, scan_folder,
+    CopyCandidate, CopyReason, FiledTrack, FolderScan, Plan, album_folder, apply_all, duplicates,
+    filed_tracks, is_library_audio_name, is_untracked_junk, plan_for, repointed, same_track_name,
+    scan_folder,
 };
 use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
@@ -70,14 +71,21 @@ fn two_files_for_one_track_are_a_duplicate() {
         ),
     ];
 
+    let found = duplicates(&tracks);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Paper Girl");
+    assert_eq!(found[0].release, ReleaseId(1));
+    assert!(!found[0].credited_variant);
     assert_eq!(
-        duplicates(&tracks),
-        [Duplicates {
-            title: "Paper Girl".into(),
-            release: ReleaseId(1),
-            files: vec![FileId(1), FileId(2)],
-            credited_variant: false,
-        }]
+        found[0]
+            .copies
+            .iter()
+            .map(|copy| copy.path.as_path())
+            .collect::<Vec<_>>(),
+        [
+            Path::new("/lib/Broadcast - Tender Buttons/01 Paper Girl.flac"),
+            Path::new("/lib/Broadcast - Tender Buttons/Paper Girl (2).flac"),
+        ]
     );
 }
 
@@ -250,15 +258,21 @@ fn two_naming_conventions_for_one_album_are_a_credited_duplicate() {
 
     let found = duplicates(&tracks);
 
+    assert_eq!(found.len(), 1);
     assert_eq!(
-        found,
-        [Duplicates {
-            title: "01. Synopsis One In The Ghetto God Save The World.flac".into(),
-            release: ReleaseId(7),
-            // The plainer name comes first: it is the one worth keeping.
-            files: vec![FileId(0), FileId(1)],
-            credited_variant: true,
-        }]
+        found[0].title,
+        "01. Synopsis One In The Ghetto God Save The World.flac"
+    );
+    assert_eq!(found[0].release, ReleaseId(7));
+    assert!(found[0].credited_variant);
+    // The plainer name comes first: it is the one worth keeping.
+    assert_eq!(
+        found[0]
+            .copies
+            .iter()
+            .map(|copy| copy.file)
+            .collect::<Vec<_>>(),
+        [FileId(0), FileId(1)]
     );
 
     std::fs::remove_dir_all(&dir).ok();
@@ -440,6 +454,7 @@ fn a_folder_with_many_untracked_files_is_reported_and_still_yields_candidates() 
         .expect("thirteen untracked files cross the threshold");
     assert_eq!(extra.indexed, 6);
     assert_eq!(extra.untracked, 13);
+    assert_eq!(extra.untracked_paths.len(), 13);
     assert_eq!(
         scan.candidates.len(),
         6,
@@ -521,6 +536,8 @@ fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
+        None,
+        None,
     );
 
     assert_eq!(applied.deleted, 0, "nothing was deleted");
@@ -537,6 +554,31 @@ fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
 }
 
 #[test]
+fn apply_with_no_candidates_does_not_delete() {
+    let (dir, kept, scan) = apply_fixture();
+    let listed: std::collections::HashSet<PathBuf> =
+        scan.candidates.iter().map(|c| c.path.clone()).collect();
+    let plans = [(&kept, Plan::Leave)];
+
+    let applied = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &[],
+        &listed,
+        None,
+        None,
+    );
+
+    assert_eq!(applied.deleted, 0);
+    assert!(
+        scan.candidates[0].path.exists(),
+        "the duplicate is still on disk"
+    );
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
 fn apply_deletes_exactly_the_listed_candidate() {
     let (dir, kept, scan) = apply_fixture();
     let listed: std::collections::HashSet<PathBuf> =
@@ -549,6 +591,8 @@ fn apply_deletes_exactly_the_listed_candidate() {
         &plans,
         &scan.candidates,
         &listed,
+        None,
+        None,
     );
 
     assert_eq!(applied.deleted, 1);
@@ -571,6 +615,8 @@ fn apply_writes_the_tags_before_it_anything_else() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
+        None,
+        None,
     );
 
     assert_eq!(
@@ -720,6 +766,8 @@ fn a_pass_leaves_every_path_exactly_as_it_was() {
         &plans,
         &[],
         &std::collections::HashSet::new(),
+        None,
+        None,
     );
 
     assert!(messy.exists(), "the file is still at its old path");
@@ -742,7 +790,15 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     let plans = [(&track, Plan::Leave)];
     let listed = std::collections::HashSet::new();
 
-    let first = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed);
+    let first = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &[],
+        &listed,
+        None,
+        None,
+    );
     assert_eq!(first.tagged, 1, "the first pass writes the file");
     assert_eq!(first.unchanged, 0);
 
@@ -752,7 +808,15 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     perms.set_readonly(true);
     std::fs::set_permissions(&path, perms).unwrap();
 
-    let second = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed);
+    let second = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &[],
+        &listed,
+        None,
+        None,
+    );
 
     let mut perms = std::fs::metadata(&path).unwrap().permissions();
     #[expect(
@@ -774,5 +838,23 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
         1,
         "and its size is recorded, so the store can mark it tagged"
     );
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn junk_names_are_not_listed_as_untracked() {
+    assert!(is_untracked_junk("cover.jpg"));
+    assert!(is_untracked_junk(".smbdeleteABC"));
+    assert!(!is_library_audio_name("cover.jpg"));
+    assert!(is_library_audio_name("01 - Paper Girl.flac"));
+
+    let dir = std::env::temp_dir().join(format!("dss-scan-junk-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    let flac = audio(&dir, "01 - Paper Girl.flac", 3);
+    std::fs::write(dir.join("cover.jpg"), b"jpeg").unwrap();
+    std::fs::write(dir.join(".smbdeleteX"), b"x").unwrap();
+    let kept = track(1, 1, flac.to_str().unwrap(), "Paper Girl");
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    assert_eq!(scan.untracked.len(), 0);
     drop(std::fs::remove_dir_all(&dir));
 }

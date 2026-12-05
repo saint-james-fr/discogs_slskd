@@ -91,6 +91,7 @@ export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
   search: "idle",
   wanted: 3,
   filed: 0,
+  progress: { filed: 0, found: 0, downloading: 0, remaining: 3, unwanted: 0 },
   ...overrides,
 });
 
@@ -118,7 +119,7 @@ export const page = (rows: ReleaseRow[], total = rows.length): LibraryPage => ({
   facets: facetCounts(rows, total),
 });
 
-export const engineReady: EngineStatusDto = {
+const engineReady: EngineStatusDto = {
   ready: true,
   severity: "ok",
   detail: "Soulseek is connected and signed in.",
@@ -188,6 +189,8 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     listLibraryReports: () => [],
     clearLibraryReports: () => 0,
     saveReportCopy: () => "",
+    readLibraryReport: () => "# Library report\n",
+    readLibraryPathLog: () => "at\tpath\n",
     renameTracks: () => ({ done: [], failed: [], logError: null }),
     fileTracks: () => ({ done: [], failed: [], logError: null }),
     saveLibraryReport: () => ({
@@ -197,7 +200,39 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     fileLocalFile: () => null,
     deleteUntracked: () => null,
     renameTrack: () => "",
+    clearStaleFiled: () => null,
+    adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
+    dropDuplicateCopy: () => null,
     writeTrackTags: () => null,
+    loadLibraryMaintenance: () => ({
+      health: {
+        summary: {
+          filed: 0,
+          agree: 0,
+          nameWrong: 0,
+          titleWrong: 0,
+          tagWrong: 0,
+          noTitleTag: 0,
+          disagree: 0,
+          missingFile: 0,
+          unreadable: 0,
+        },
+        rows: [],
+        missingOnDisk: [],
+        untracked: [],
+        extraCopies: [],
+        duplicates: [],
+        orphanFolders: [],
+        deleteLogPath: "/tmp/library-deletes.tsv",
+        renameLogPath: "/tmp/library-renames.tsv",
+        thumbs: [],
+      },
+      tagChanges: 0,
+      deletions: 0,
+      reportPath: "/tmp/maintenance.md",
+      jsonPath: "/tmp/maintenance.json",
+      canceled: false,
+    }),
     libraryMaintenance: () => ({
       health: {
         summary: {
@@ -216,7 +251,10 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
         untracked: [],
         extraCopies: [],
         duplicates: [],
+        orphanFolders: [],
         deleteLogPath: "/tmp/library-deletes.tsv",
+        renameLogPath: "/tmp/library-renames.tsv",
+        thumbs: [],
       },
       tagChanges: 0,
       deletions: 0,
@@ -232,6 +270,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       jsonPath: "/tmp/maintenance.json",
       tagged: 0,
       deleted: 0,
+      cleared: 0,
       canceled: false,
       failed: [],
     }),
@@ -290,6 +329,13 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     }),
     downloadSuggestion: () => 1,
     paletteHits: () => [],
+    scanReleaseArtwork: () => ({
+      variants: [],
+      scannedTracks: 0,
+      totalTracks: 0,
+      catalogCoverUrl: null,
+      settled: false,
+    }),
     ...handlers,
   });
 };

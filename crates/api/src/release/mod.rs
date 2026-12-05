@@ -1,18 +1,20 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
 
-use domain::search::SourceCheck;
-use domain::{
-    DEFAULT_QUEUE_WAIT_MS, FoundBy, Input, LastSearch, Position, ReleaseId, Track, TransferState,
-    moves_on_at,
-};
+use domain::{Input, Position, ReleaseId};
 use dss_core::jobs::Origin;
-use dss_core::release::{self, ActiveTransfer, Candidate};
+use dss_core::release;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::library::{ListRequest, ReleaseRow, list_query, release_row};
-use super::settings::{QualityTierDto, quality_tier_dto};
+use super::settings::QualityTierDto;
 use crate::{Api, CommandError};
+
+mod mappers;
+use mappers::{
+    active_transfer_dto, candidate_dto, last_search_dto, plan_dto, primary_action_dto,
+    timeline_row_dto, track_row,
+};
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +42,25 @@ pub struct ReleaseView {
     /// Jobs that gave up on this release, newest first, with the track and the reason. Kept after the Jobs monitor is
     /// cleared, so a release never forgets why a track did not arrive.
     pub failures: Vec<JobFailureDto>,
+    /// Hero primary action (download / take anyway / cancel / unskip).
+    pub primary: PrimaryActionDto,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrimaryActionDto {
+    pub kind: PrimaryKindDto,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrimaryKindDto {
+    Download,
+    TakeAnyway,
+    Cancel,
+    Unskip,
+    None,
 }
 
 /// One failed job, as the release page shows it.
@@ -84,6 +105,8 @@ pub struct TrackRow {
     pub duration_seconds: Option<u32>,
     pub wanted: bool,
     pub filed: bool,
+    /// The library file, when the row is filed: the delete confirm and the log name the same path.
+    pub filed_path: Option<String>,
     /// Track searches so far that found nothing, and when the next one runs (P8). Absent outside the loop.
     pub hunt_misses: Option<u32>,
     /// Milliseconds since the Unix epoch.
@@ -93,6 +116,16 @@ pub struct TrackRow {
     pub retry_attempts: Option<u32>,
     /// Milliseconds since the Unix epoch.
     pub next_retry_at: Option<f64>,
+    /// Gap-plan signal for wanted, missing tracks (`null` when filed or not in the plan).
+    pub plan_availability: Option<PlanTrackAvailabilityDto>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlanTrackAvailabilityDto {
+    Pick,
+    BelowFloor,
+    NoSource,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -220,6 +253,9 @@ pub struct ActiveTransferDto {
     /// Row 6.1: bytes per second over the newest interval, `null` until a second sample exists. A transfer that has
     /// stalled reports `null` rather than a stale speed.
     pub bytes_per_second: Option<u32>,
+    /// The file size the source reported when it was picked, when that source is still kept. The page draws a
+    /// determinate bar from it; without it the bar is indeterminate.
+    pub expected_size: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -233,7 +269,8 @@ pub enum TransferStateDto {
         moves_on_at: f64,
     },
     InProgress {
-        bytes: u32,
+        /// Bytes moved so far. A number on the wire: the webview cannot carry a 64-bit integer.
+        bytes: f64,
     },
 }
 
@@ -291,6 +328,11 @@ pub async fn get_release<D, S, C>(
         .map(timeline_row_dto)
         .collect();
     let catalog = detail.catalog;
+    let primary = primary_action_dto(domain::primary_action(
+        detail.summary.rollup.status(),
+        detail.summary.rollup,
+        &detail.plan,
+    ));
     Ok(Some(ReleaseView {
         release: release_row(&detail.summary)?,
         genres: catalog.genres,
@@ -303,7 +345,11 @@ pub async fn get_release<D, S, C>(
             .discogs
             .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
         library_folder: detail.library_folder.clone(),
-        tracks: detail.tracks.iter().map(track_row).collect(),
+        tracks: detail
+            .tracks
+            .iter()
+            .map(|track| track_row(track, &detail.plan))
+            .collect(),
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
         plan: plan_dto(&detail.plan),
         last_search: detail.last_search.map(last_search_dto),
@@ -331,6 +377,7 @@ pub async fn get_release<D, S, C>(
                 reason: failure.reason.clone(),
             })
             .collect(),
+        primary,
     }))
 }
 
@@ -375,6 +422,169 @@ pub async fn remove_release<D, S, C>(
 ) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.remove_release(id).await?)
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverArtOutcomeDto {
+    pub embedded: u32,
+    pub written: u32,
+    pub skipped: u32,
+    pub failed: u32,
+}
+
+impl From<dss_core::library::cover::CoverOutcome> for CoverArtOutcomeDto {
+    fn from(outcome: dss_core::library::cover::CoverOutcome) -> Self {
+        Self {
+            embedded: outcome.embedded,
+            written: outcome.written,
+            skipped: outcome.skipped,
+            failed: outcome.failed,
+        }
+    }
+}
+
+/// Embed the Discogs cover in filed library files, replacing peer artwork when present.
+pub async fn apply_discogs_cover_art<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+) -> Result<CoverArtOutcomeDto, CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    let row = app.read(move |conn| release::get_release(conn, id)).await?;
+    let Some(row) = row else {
+        return Err(CommandError::Invalid {
+            message: "Release not found.".into(),
+        });
+    };
+    if !row.tracks.iter().any(|track| track.outcome.is_filed()) {
+        return Err(CommandError::Invalid {
+            message: "Nothing filed in the library yet.".into(),
+        });
+    }
+    if row.catalog.cover_url.is_none() && row.catalog.thumb_url.is_none() {
+        return Err(CommandError::Invalid {
+            message: "This release has no Discogs cover art.".into(),
+        });
+    }
+    let outcome = dss_core::library::cover::apply_discogs_cover_for_release(app, id).await?;
+    if outcome.embedded == 0 && outcome.written == 0 && outcome.failed == 0 {
+        return Err(CommandError::Unavailable {
+            message: "Could not fetch or apply Discogs cover art.".into(),
+        });
+    }
+    Ok(outcome.into())
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtworkSourceDto {
+    Embedded,
+    CoverJpg,
+}
+
+impl From<dss_core::library::artwork::ArtworkSource> for ArtworkSourceDto {
+    fn from(source: dss_core::library::artwork::ArtworkSource) -> Self {
+        match source {
+            dss_core::library::artwork::ArtworkSource::Embedded => Self::Embedded,
+            dss_core::library::artwork::ArtworkSource::CoverJpg => Self::CoverJpg,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtworkVariantDto {
+    pub fingerprint: String,
+    pub thumb_base64: String,
+    pub preview_base64: String,
+    pub mime: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub sources: Vec<ArtworkSourceDto>,
+    pub positions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanReleaseArtworkDto {
+    pub variants: Vec<ArtworkVariantDto>,
+    pub scanned_tracks: u32,
+    pub total_tracks: u32,
+    pub catalog_cover_url: Option<String>,
+    /// True when on-disk art already matches the catalog — hide the compare UI.
+    pub settled: bool,
+}
+
+/// Thumbnails of cover art already on disk (embedded tags and folder `cover.jpg`).
+pub async fn scan_release_artwork<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+) -> Result<ScanReleaseArtworkDto, CommandError> {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
+
+    let id = ReleaseId(i64::from(release_id));
+    let (cover_url, thumb_url) = app
+        .read(move |conn| release::get_release(conn, id))
+        .await?
+        .map_or((None, None), |row| {
+            (row.catalog.cover_url.clone(), row.catalog.thumb_url.clone())
+        });
+    let catalog_url = cover_url.clone().or(thumb_url.clone());
+    let scan = dss_core::library::artwork::scan_release(app, id).await?;
+    let catalog_bytes = dss_core::library::cover::fetch_catalog_image(cover_url, thumb_url).await;
+    let settled = catalog_bytes
+        .as_deref()
+        .is_some_and(|bytes| dss_core::library::artwork::settled_with_catalog(&scan, bytes));
+    let variants = scan
+        .variants
+        .into_iter()
+        .map(|variant| ArtworkVariantDto {
+            fingerprint: variant.fingerprint,
+            thumb_base64: B64.encode(variant.thumb_jpeg),
+            preview_base64: B64.encode(variant.preview_jpeg),
+            mime: "image/jpeg",
+            width: 480,
+            height: 480,
+            sources: variant.sources.into_iter().map(Into::into).collect(),
+            positions: variant.positions,
+        })
+        .collect();
+    Ok(ScanReleaseArtworkDto {
+        variants,
+        scanned_tracks: scan.scanned_tracks,
+        total_tracks: scan.total_tracks,
+        catalog_cover_url: catalog_url,
+        settled,
+    })
+}
+
+/// Apply one scanned on-disk variant to every filed audio file in the release folder.
+pub async fn apply_on_disk_artwork_variant<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    fingerprint: String,
+) -> Result<CoverArtOutcomeDto, CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    let row = app.read(move |conn| release::get_release(conn, id)).await?;
+    let Some(row) = row else {
+        return Err(CommandError::Invalid {
+            message: "Release not found.".into(),
+        });
+    };
+    if !row.tracks.iter().any(|track| track.outcome.is_filed()) {
+        return Err(CommandError::Invalid {
+            message: "Nothing filed in the library yet.".into(),
+        });
+    }
+    let outcome =
+        dss_core::library::artwork::apply_variant_for_release(app, id, &fingerprint).await?;
+    if outcome.embedded == 0 && outcome.written == 0 && outcome.failed == 0 {
+        return Err(CommandError::Unavailable {
+            message: "Could not apply that artwork.".into(),
+        });
+    }
+    Ok(outcome.into())
 }
 
 /// Queue every wanted, missing track from the best ranked source.
@@ -443,6 +653,38 @@ pub async fn search_track_now<D, S, C>(
             },
             Origin::User,
         )
+        .await?)
+}
+
+/// Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release.
+pub async fn set_track_wanted<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    position: String,
+    wanted: bool,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(
+            id,
+            Input::SetTrackWanted {
+                position: Position::from(position.as_str()),
+                wanted,
+            },
+            Origin::User,
+        )
+        .await?)
+}
+
+/// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.
+pub async fn hunt_track<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .hunt_track(id, Position::from(position.as_str()))
         .await?)
 }
 
@@ -551,246 +793,4 @@ pub async fn hunt_selected<D, S, C>(
         .map(|id| ReleaseId(i64::from(id)))
         .collect();
     Ok(app.hunt_ids(ids).await?)
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
-)]
-fn track_row(track: &Track) -> TrackRow {
-    TrackRow {
-        position: track.position.0.clone(),
-        title: track.title.clone(),
-        duration_seconds: track
-            .duration
-            .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
-        wanted: track.wanted,
-        filed: track.outcome.is_filed(),
-        hunt_misses: track.hunt.map(|hunt| hunt.misses),
-        next_search_at: track.hunt.map(|hunt| hunt.next_try_at.0 as f64),
-        retry_attempts: track.retry.map(|retry| retry.attempts),
-        next_retry_at: track
-            .retry
-            .and_then(|retry| retry.next_try_at)
-            .map(|at| at.0 as f64),
-    }
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a file or album larger than 2^53 bytes cannot exist"
-)]
-fn bytes_as_number(bytes: u64) -> f64 {
-    bytes as f64
-}
-
-fn source_file_dto(file: &domain::SourceFile) -> SourceFileDto {
-    SourceFileDto {
-        path: file.path.clone(),
-        size: bytes_as_number(file.size),
-        extension: file.extension.clone(),
-        bit_rate: file.bit_rate,
-        bit_depth: file.bit_depth,
-        sample_rate: file.sample_rate,
-        length_secs: file.length_secs,
-    }
-}
-
-fn plan_dto(plan: &domain::GapPlan) -> PlanDto {
-    PlanDto {
-        picks: plan
-            .picks
-            .iter()
-            .map(|pick| TrackPickDto {
-                position: pick.position.0.clone(),
-                peer: pick.peer.0.clone(),
-                directory: pick.directory.clone(),
-                remote_path: pick.remote_path.clone(),
-                file: source_file_dto(&pick.file),
-                verified: pick.verified,
-            })
-            .collect(),
-        left_out: plan
-            .left_out
-            .iter()
-            .map(|left| LeftOutDto {
-                position: left.position.0.clone(),
-                why: match left.reason {
-                    domain::LeftOutReason::NoSource => LeftOutReasonDto::NoSource,
-                    domain::LeftOutReason::BelowFloor => LeftOutReasonDto::BelowFloor,
-                },
-            })
-            .collect(),
-        total_bytes: bytes_as_number(plan.total_bytes),
-    }
-}
-
-fn candidate_dto(candidate: &Candidate) -> CandidateDto {
-    CandidateDto {
-        peer: candidate.peer.0.clone(),
-        directory: candidate.directory.clone(),
-        found_by: match &candidate.found_by {
-            FoundBy::ReleaseSearch => FoundByDto::ReleaseSearch,
-            FoundBy::TrackSearch(position) => FoundByDto::TrackSearch {
-                position: position.0.clone(),
-            },
-        },
-        tier: quality_tier_dto(candidate.tier),
-        check: match candidate.check {
-            SourceCheck::Clean => SourceCheckDto::Clean,
-            SourceCheck::Unverified => SourceCheckDto::Unverified,
-            SourceCheck::Suspect => SourceCheckDto::Suspect,
-        },
-        flagged_files: candidate.flagged_files,
-        files: candidate.files,
-        queue_burns: candidate.queue_burns,
-        covers: candidate.covers.clone(),
-        tracks: candidate
-            .tracks
-            .iter()
-            .map(|file| file.as_ref().map(source_file_dto))
-            .collect(),
-        extras: candidate.extras,
-        verified: candidate.verified.clone(),
-        below_floor: candidate.below_floor,
-        partial: candidate.partial,
-        free_slot: candidate.free_slot,
-        upload_speed: u32::try_from(candidate.upload_speed).unwrap_or(u32::MAX),
-        queue_length: candidate.queue_length,
-    }
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
-)]
-fn last_search_dto(search: LastSearch) -> LastSearchDto {
-    LastSearchDto {
-        at: search.at.0 as f64,
-        query: search.query,
-        found: search.found,
-    }
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
-)]
-fn active_transfer_dto(
-    transfer: &ActiveTransfer,
-    speed: Option<dss_core::transfer::speed::Speed>,
-) -> ActiveTransferDto {
-    ActiveTransferDto {
-        position: transfer.track.0.clone(),
-        peer: transfer.peer.0.clone(),
-        bytes_per_second: speed
-            .map(|speed| u32::try_from(speed.bytes_per_second).unwrap_or(u32::MAX)),
-        state: match &transfer.state {
-            TransferState::Requested => TransferStateDto::Requested,
-            TransferState::QueuedAtPeer { since } => {
-                let deadline = transfer
-                    .moves_on_at
-                    .unwrap_or_else(|| moves_on_at(*since, DEFAULT_QUEUE_WAIT_MS));
-                TransferStateDto::QueuedAtPeer {
-                    queued_since: since.0 as f64,
-                    moves_on_at: deadline.0 as f64,
-                }
-            }
-            TransferState::InProgress { bytes } => TransferStateDto::InProgress {
-                bytes: u32::try_from(*bytes).unwrap_or(u32::MAX),
-            },
-            TransferState::Completed | TransferState::Failed(_) => {
-                unreachable!("active_transfers excludes completed and failed rows")
-            }
-        },
-    }
-}
-
-/// One domain timeline row as the page reads it: a short line, so the webview never decodes a `History` itself.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
-)]
-fn timeline_row_dto(row: domain::TimelineRow) -> TimelineRowDto {
-    match row {
-        domain::TimelineRow::Entry { at, entry } => TimelineRowDto::Entry {
-            at: at.0 as f64,
-            what: entry_kind(&entry).to_owned(),
-            line: describe(&entry),
-        },
-        domain::TimelineRow::Compacted { latest_at, summary } => TimelineRowDto::Compacted {
-            at: latest_at.0 as f64,
-            attempts: summary.count,
-            line: summary.line,
-        },
-    }
-}
-
-/// The entry's discriminant, spelled the way the domain's serde tag spells it.
-const fn entry_kind(entry: &domain::History) -> &'static str {
-    match entry {
-        domain::History::Listed { .. } => "listed",
-        domain::History::TracklistFetched { .. } => "tracklist_fetched",
-        domain::History::CatalogChanged => "catalog_changed",
-        domain::History::TrackWantedChanged { .. } => "track_wanted_changed",
-        domain::History::HuntStarted => "hunt_started",
-        domain::History::HuntEnded => "hunt_ended",
-        domain::History::HuntStopped => "hunt_stopped",
-        domain::History::Skipped => "skipped",
-        domain::History::Searched { .. } => "searched",
-        domain::History::DownloadQueued { .. } => "download_queued",
-        domain::History::FailedOver { .. } => "failed_over",
-        domain::History::TrackFiled { .. } => "track_filed",
-        domain::History::TrackRepathed { .. } => "track_repathed",
-        domain::History::SearchForced { .. } => "search_forced",
-        domain::History::RetriesExhausted { .. } => "retries_exhausted",
-        domain::History::TransferFailed { .. } => "transfer_failed",
-        domain::History::TransfersCancelled => "transfers_cancelled",
-        domain::History::Compacted { .. } => "compacted",
-    }
-}
-
-/// A timeline entry said in one line, from the entry's own words.
-fn describe(entry: &domain::History) -> String {
-    match entry {
-        domain::History::Listed { scope } => format!("listed as {scope:?}"),
-        domain::History::TracklistFetched { added, removed } => {
-            format!(
-                "tracklist: {} added, {} removed",
-                added.len(),
-                removed.len()
-            )
-        }
-        domain::History::CatalogChanged => "catalog changed".to_owned(),
-        domain::History::TrackWantedChanged { position, wanted } => format!(
-            "{position:?} {}",
-            if *wanted { "wanted" } else { "unticked" }
-        ),
-        domain::History::HuntStarted => "hunting".to_owned(),
-        domain::History::HuntEnded => "hunt ended".to_owned(),
-        domain::History::HuntStopped => "hunt stopped".to_owned(),
-        domain::History::Skipped => "skipped".to_owned(),
-        domain::History::Searched {
-            track,
-            query,
-            found,
-            ..
-        } => match track {
-            Some(position) => format!("searched {position:?} with {query:?}, {found} found"),
-            None => format!("searched {query:?}, {found} found"),
-        },
-        domain::History::DownloadQueued { peer } => format!("queued from {}", peer.0),
-        domain::History::FailedOver { position, to, .. } => {
-            format!("{position:?} failed over to {}", to.0)
-        }
-        domain::History::TrackFiled { position } => format!("filed {position:?}"),
-        domain::History::TrackRepathed { position } => format!("renamed {position:?}"),
-        domain::History::SearchForced { position } => format!("searched {position:?} now"),
-        domain::History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
-        domain::History::TransfersCancelled => "downloads cancelled".to_owned(),
-        domain::History::TransferFailed { position, peer } => {
-            format!("{position:?} failed at {}, nothing left to try", peer.0)
-        }
-        domain::History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
-    }
 }

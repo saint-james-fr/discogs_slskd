@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import type { IconName } from "./icons";
 import UiIcon from "./UiIcon.vue";
 
@@ -28,12 +30,51 @@ const onClick = (event: MouseEvent) => {
   }
   emit("click", event);
 };
+
+/**
+ * The look is chosen from the props, not painted by the caller. Tailwind classes come from the design theme in
+ * `tokens.css`, so a variant is the only way to a different button: no feature-local colour, radius or shadow.
+ */
+const variantClass = computed(() => {
+  switch (variant) {
+    case "default":
+      return "bg-panel text-fg shadow-sm hover:bg-panel-2";
+    case "primary":
+      return "bg-accent-fill font-semibold text-on-accent shadow-sm hover:bg-accent-fill-hover";
+    case "danger":
+      return "bg-panel text-bad shadow-sm hover:bg-panel-2";
+    case "plain":
+      return "min-h-0 bg-transparent px-0 text-link shadow-none hover:bg-transparent hover:underline";
+    default: {
+      const unhandled: never = variant;
+      return unhandled;
+    }
+  }
+});
+
+const sizeClass = computed(() => {
+  if (variant === "plain") {
+    // Plain takes its height from its text; only the small type step still applies.
+    return size === "sm" ? "text-callout" : "";
+  }
+  return size === "sm"
+    ? "min-h-(--size-control-sm) px-(--size-control-pad-x) text-callout"
+    : "min-h-(--size-control-md) px-lg";
+});
+
+const classes = computed(() => [
+  "button inline-flex items-center justify-center gap-sm whitespace-nowrap rounded-sm border-[length:var(--border-hairline)] border-transparent font-medium transition-[scale,background-color] duration-(--duration-fast) ease-out active:scale-(--scale-press) disabled:opacity-(--opacity-dimmed) data-[busy]:cursor-progress",
+  // A phone has no cursor: every real button becomes a 44px target, while a plain text link stays a link.
+  variant === "plain" ? "" : "max-shell:min-h-(--size-tap)",
+  variantClass.value,
+  sizeClass.value,
+]);
 </script>
 
 <template>
   <button
     :type="type"
-    class="button"
+    :class="classes"
     :data-variant="variant"
     :data-size="size"
     :disabled="disabled"
@@ -45,73 +86,3 @@ const onClick = (event: MouseEvent) => {
     <slot />
   </button>
 </template>
-
-<style scoped>
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  min-height: var(--size-control-md);
-  padding-block: 0;
-  padding-inline: var(--space-lg);
-  border: var(--border-hairline) solid transparent;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel);
-  box-shadow: var(--shadow-sm);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-  transition:
-    scale var(--duration-press) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out);
-}
-
-.button:disabled {
-  opacity: var(--opacity-dimmed);
-}
-
-.button[data-busy] {
-  cursor: progress;
-}
-
-.button:hover:enabled:not([data-busy]) {
-  background-color: var(--color-panel-2);
-}
-
-.button:active:enabled:not([data-busy]) {
-  scale: 0.97;
-}
-
-.button[data-size="sm"] {
-  min-height: var(--size-control-sm);
-  padding-inline: var(--size-control-pad-x);
-  font-size: var(--font-size-callout);
-}
-
-.button[data-variant="primary"] {
-  background-color: var(--color-accent-fill);
-  color: var(--color-on-accent);
-  font-weight: var(--font-weight-semibold);
-}
-
-.button[data-variant="primary"]:hover:enabled:not([data-busy]) {
-  background-color: var(--color-accent-fill-hover);
-}
-
-.button[data-variant="danger"] {
-  color: var(--color-bad);
-}
-
-.button[data-variant="plain"] {
-  min-height: 0;
-  padding-inline: 0;
-  background-color: transparent;
-  box-shadow: none;
-  color: var(--color-link);
-}
-
-.button[data-variant="plain"]:hover:enabled:not([data-busy]) {
-  background-color: transparent;
-  text-decoration: underline;
-}
-</style>

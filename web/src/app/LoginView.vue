@@ -71,10 +71,13 @@ const submit = async () => {
 <template>
   <main class="login">
     <form v-if="mode !== 'checking'" class="card" @submit.prevent="submit">
-      <h1>Dark Soulseek</h1>
-      <p class="lede">
-        {{ mode === "signup" ? "Create the account for this daemon." : "Sign in to this daemon." }}
-      </p>
+      <div class="head">
+        <img class="logo" src="/logo.png" alt="" width="44" height="44" />
+        <h1>Dark Soulseek</h1>
+        <p class="lede">
+          {{ mode === "signup" ? "Create the account for this daemon." : "Sign in to this daemon." }}
+        </p>
+      </div>
       <UiTextField v-model="username" label="Username" autocomplete="username" />
       <UiTextField
         v-model="password"
@@ -101,19 +104,36 @@ const submit = async () => {
 .login {
   display: grid;
   place-items: center;
-  min-height: 100vh;
-  padding: var(--space-xl);
+  min-height: 100dvh;
+  padding: calc(var(--space-xl) + env(safe-area-inset-top)) var(--space-xl)
+    calc(var(--space-xl) + env(safe-area-inset-bottom));
   background: var(--color-bg);
 }
 
 .card {
   display: grid;
   gap: var(--space-lg);
-  width: min(24rem, 100%);
+  width: min(22rem, 100%);
   padding: var(--space-xl);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background: var(--color-panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.head {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-sm);
+  text-align: center;
+}
+
+.logo {
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  object-fit: contain;
 }
 
 h1 {

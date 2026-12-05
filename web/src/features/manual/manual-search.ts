@@ -1,4 +1,7 @@
-import type { CatalogDto, MatchDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
+import type { LocationQuery } from "vue-router";
+
+import { discogsMatchLine } from "@/shared/discogs-match-line";
+import type { CatalogDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
 
 /**
  * The manual search is three fields, not a mode. The artist and the release title name the record; the track field
@@ -24,11 +27,29 @@ export const wordsOf = (fields: ManualFields): string =>
 /** Whether a search can start: at least one of the three fields says something. */
 export const canSearch = (fields: ManualFields): boolean => wordsOf(fields) !== "";
 
+export type ManualDeepLink = { fields: ManualFields; run: boolean };
+
+/** One query value, capped so a pasted address cannot stuff a field. */
+const one = (value: LocationQuery[string] | undefined): string => {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === "string" ? raw.slice(0, 200) : "";
+};
+
+/**
+ * The fields a link carries (`?artist=…&track=…&run=1`). A release row's Manual search lands here, and `run` tells
+ * the page to start the search instead of only filling the form.
+ */
+export const deepLinkFromQuery = (query: LocationQuery): ManualDeepLink | null => {
+  const fields: ManualFields = {
+    artist: one(query.artist).trim(),
+    title: one(query.title).trim(),
+    track: one(query.track).trim(),
+  };
+  return canSearch(fields) ? { fields, run: one(query.run) === "1" } : null;
+};
+
 /** The same line for a search hit, which carries the format too. */
-export const matchLine = (match: MatchDto): string =>
-  [match.year === null ? null : String(match.year), match.label, match.catalogNumber, match.format]
-    .filter((part): part is string => part !== null && part !== "")
-    .join(" · ");
+export const matchLine = discogsMatchLine;
 
 /** "2005 · Warp · WAP 123": what Discogs knows that the typed words do not. Empty parts are skipped. */
 export const catalogLine = (catalog: CatalogDto): string =>

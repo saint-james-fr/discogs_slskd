@@ -26,6 +26,9 @@ mod tools;
 pub enum Notice {
     ReleaseChanged {
         release: u32,
+        /// Filed paths or album folder changed; on-disk artwork may differ.
+        #[serde(default)]
+        library_disk: bool,
     },
     /// Ask `get_engine_status` again.
     EngineChanged,
@@ -55,11 +58,16 @@ pub fn builder() -> Builder<Wry> {
             release::skip_release,
             release::unskip_release,
             release::remove_release,
+            release::apply_discogs_cover_art,
+            release::scan_release_artwork,
+            release::apply_on_disk_artwork_variant,
             release::stop_hunt,
             release::download_best,
             release::download_tracks,
             release::download_picks,
             release::search_track_now,
+            release::set_track_wanted,
+            release::hunt_track,
             release::hunt_matching,
             release::hunt_selected,
             needs_you::get_needs_you,
@@ -81,16 +89,25 @@ pub fn builder() -> Builder<Wry> {
             report::list_library_reports,
             report::clear_library_reports,
             report::save_report_copy,
+            report::read_library_report,
             diagnostics::write_diagnostics,
             tools::file_local_file,
             tools::file_tracks,
             tools::delete_untracked,
+            tools::delete_filed_track,
+            tools::remove_track,
+            tools::delete_release_files,
+            tools::read_library_path_log,
             tools::library_maintenance,
+            tools::load_library_maintenance,
             tools::apply_library_maintenance,
             tools::check_tracklist,
             tools::refresh_tracklist,
             tools::rename_track,
             tools::rename_tracks,
+            tools::clear_stale_filed,
+            tools::adopt_orphan_folder,
+            tools::drop_duplicate_copy,
             tools::write_track_tags,
             tools::cancel_cleanup,
             tools::repoint_library_root,
@@ -124,7 +141,11 @@ pub fn builder() -> Builder<Wry> {
             legacy::get_legacy_status,
             legacy::import_legacy,
         ])
-        .events(collect_events![Notice, manual::LookupProgress])
+        .events(collect_events![
+            Notice,
+            manual::LookupProgress,
+            tools::MaintenanceProgress
+        ])
         .disable_serde_phases()
         .mocks()
 }

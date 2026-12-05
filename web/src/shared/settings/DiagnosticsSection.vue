@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 
-import { releaseKeys } from "@/app/queries";
+import { appInfoQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -14,6 +14,9 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import LiveActivity from "./LiveActivity.vue";
 
 const client = useQueryClient();
+
+const appInfo = useQuery(appInfoQuery);
+const build = computed(() => appInfo.data.value?.version);
 
 const diagnostics = useQuery({
   queryKey: ["diagnostics"] as const,
@@ -80,6 +83,12 @@ const repairError = computed(() => {
         reports.
       </p>
     </header>
+
+    <UiSettingsGroup>
+      <UiSettingsRow label="App version" description="The build this process is running.">
+        <code class="version">{{ build ?? "…" }}</code>
+      </UiSettingsRow>
+    </UiSettingsGroup>
 
     <UiSkeleton v-if="diagnostics.isPending.value" shape="text" :lines="4" />
     <UiEmptyState
@@ -179,6 +188,16 @@ const repairError = computed(() => {
   line-height: var(--line-height-callout);
 }
 
+.version {
+  padding: var(--space-2xs) var(--space-sm);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-panel-2);
+  color: var(--color-fg);
+  font-size: var(--font-size-callout);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The lists can be long: cap their height so the section heading and the verdict stay in view while scrolling. */
 .list-wrap {
   max-height: 22rem;
@@ -237,5 +256,33 @@ const repairError = computed(() => {
   margin: 0;
   color: var(--color-bad);
   font-size: var(--font-size-callout);
+}
+
+/* Narrow: pill and name on one line, the detail under them, and the repair verb on its own finger-sized row. */
+@media (width < 56.25rem) {
+  .list-wrap {
+    max-height: none;
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .check-line {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-2xs) var(--space-sm);
+  }
+
+  .check-detail {
+    grid-column: 1 / -1;
+  }
+
+  .check-line > .button {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-block-start: var(--space-xs);
+  }
+
+  .check-hint {
+    margin-inline-start: 0;
+  }
 }
 </style>

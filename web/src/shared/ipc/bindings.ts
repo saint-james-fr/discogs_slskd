@@ -22,6 +22,11 @@ export const commands = {
 	unskipRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("unskip_release", { releaseId }, options),
 	/**  Forget the release: remove it and everything the app stores about it. Files already filed stay on disk. */
 	removeRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_release", { releaseId }, options),
+	/**  Replace on-disk cover art with the Discogs image for this release's library folder. */
+	applyDiscogsCoverArt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<CoverArtOutcomeDto>("apply_discogs_cover_art", { releaseId }, options),
+	scanReleaseArtwork: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ScanReleaseArtworkDto>("scan_release_artwork", { releaseId }, options),
+	/**  Replace every filed file's embedded art (and `cover.jpg` when needed) with one scanned on-disk variant. */
+	applyOnDiskArtworkVariant: (releaseId: number, fingerprint: string, options?: InvokeOptions) => __TAURI_INVOKE<CoverArtOutcomeDto>("apply_on_disk_artwork_variant", { releaseId, fingerprint }, options),
 	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
 	/**  Queue every wanted, missing track from the best ranked source. */
@@ -35,6 +40,10 @@ export const commands = {
 	 *  bypasses the automation window.
 	 */
 	searchTrackNow: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_track_now", { releaseId, position }, options),
+	/**  Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release. */
+	setTrackWanted: (releaseId: number, position: string, wanted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_track_wanted", { releaseId, position, wanted }, options),
+	/**  Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting. */
+	huntTrack: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hunt_track", { releaseId, position }, options),
 	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	/**
@@ -120,6 +129,7 @@ export const commands = {
 	 *  parse as one of ours, so the page cannot aim this at a file outside the reports folder.
 	 */
 	saveReportCopy: (id: string, format: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_report_copy", { id, format, destination }, options),
+	readLibraryReport: (id: string, format: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_library_report", { id, format }, options),
 	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
@@ -136,10 +146,20 @@ export const commands = {
 	fileTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("file_tracks", { rows }, options),
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
+	/**  Deletes one filed track's file, appends it to the delete log, and returns the track to missing. */
+	deleteFiledTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_filed_track", { release, position }, options),
+	/**  Removes a row from a release, deleting and logging its file when the row is filed. */
+	removeTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_track", { release, position }, options),
+	/**  Deletes every filed file of a release, logging each path. Returns how many files were removed. */
+	deleteReleaseFiles: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("delete_release_files", { release }, options),
+	/**  Append-only delete/rename TSV for Rekordbox and other external libraries. */
+	readLibraryPathLog: (kind: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_library_path_log", { kind }, options),
 	/**  One maintenance scan: health findings and bulk plan, one saved report. */
 	libraryMaintenance: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("library_maintenance", { release }, options),
+	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
+	loadLibraryMaintenance: (jsonPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("load_library_maintenance", { jsonPath }, options),
 	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
-	applyLibraryMaintenance: (jsonPath: string, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath }, options),
+	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptions, _options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath, options }, _options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
@@ -155,6 +175,12 @@ export const commands = {
 	 *  what another app follows.
 	 */
 	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
+	/**  Clears a filed track whose library path is gone or unusable. */
+	clearStaleFiled: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_stale_filed", { release, position }, options),
+	/**  Maps an orphan folder to a Discogs release and files its audio. */
+	adoptOrphanFolder: (folder: string, discogsRelease: number, scope: ScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<AdoptOrphanFolderDto>("adopt_orphan_folder", { folder, discogsRelease, scope }, options),
+	/**  Drops one duplicate copy after the user picked which path to keep. */
+	dropDuplicateCopy: (release: number, keeperPath: string, dropPath: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("drop_duplicate_copy", { release, keeperPath, dropPath }, options),
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
 	/**
@@ -237,6 +263,7 @@ export const commands = {
 /** Events */
 export const events = {
 	lookupProgress: makeEvent<LookupProgress, LookupProgress>("lookup-progress"),
+	maintenanceProgress: makeEvent<MaintenanceProgress, MaintenanceProgress>("maintenance-progress"),
 	notice: makeEvent<Notice, Notice>("notice"),
 };
 
@@ -259,6 +286,11 @@ export type ActiveTransferDto = {
 	 *  stalled reports `null` rather than a stale speed.
 	 */
 	bytesPerSecond: number | null,
+	/**
+	 *  The file size the source reported when it was picked, when that source is still kept. The page draws a
+	 *  determinate bar from it; without it the bar is indeterminate.
+	 */
+	expectedSize: number | null,
 };
 
 export type ActivityDto = {
@@ -268,6 +300,13 @@ export type ActivityDto = {
 	queuedAtPeer: number,
 	stoppedLastHour: number,
 	peersSkipped: number,
+};
+
+/**  Links an orphan album folder to a Discogs release, sets its shelf, and files audio already on disk. */
+export type AdoptOrphanFolderDto = {
+	release: number,
+	filed: number,
+	skipped: number,
 };
 
 /**
@@ -286,6 +325,19 @@ export type AppInfoDto = {
 	 *  the user launched themselves, which is the badge's signal not to show at all.
 	 */
 	dev: DevInfoDto | null,
+};
+
+export type ArtworkSourceDto = "embedded" | "cover_jpg";
+
+export type ArtworkVariantDto = {
+	fingerprint: string,
+	thumbBase64: string,
+	previewBase64: string,
+	mime: string,
+	width: number,
+	height: number,
+	sources: ArtworkSourceDto[],
+	positions: string[],
 };
 
 /**  A pass the user asked for, and what it did. */
@@ -419,6 +471,13 @@ export type Count<T> = {
 	count: number,
 };
 
+export type CoverArtOutcomeDto = {
+	embedded: number,
+	written: number,
+	skipped: number,
+	failed: number,
+};
+
 /**  `start` names the decade by its first year: 1990 is 1990–1999. */
 export type DecadeDto = { kind: "of"; start: number } | { kind: "unknown" };
 
@@ -435,6 +494,12 @@ export type DiagnosticsView = {
 	checks: CheckDto[],
 };
 
+/**  One filed copy inside a duplicate group. */
+export type DuplicateCopyDto = {
+	position: string,
+	path: string,
+};
+
 /**  One duplicate group, as the settings page lists it. */
 export type DuplicateDto = {
 	title: string,
@@ -446,6 +511,7 @@ export type DuplicateDto = {
 	 *  than because the library key is literally the same. The page says so, because it is the weaker claim.
 	 */
 	creditedVariant: boolean,
+	copyPaths?: DuplicateCopyDto[],
 };
 
 export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
@@ -472,6 +538,7 @@ export type EnrichReportDto = {
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
+	cleared: number,
 	/**  The user stopped the pass before it read the library; nothing was written and no report exists. */
 	canceled: boolean,
 	failed: string[],
@@ -502,6 +569,7 @@ export type ExtraCopyDto = {
 	indexed: number,
 	onDisk: number,
 	untracked: number,
+	untrackedPaths?: string[],
 };
 
 /**  Counts per value, each under every filter but its own. */
@@ -560,8 +628,14 @@ export type HealthDto = {
 	extraCopies: ExtraCopyDto[],
 	/**  Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call. */
 	duplicates: DuplicateDto[],
+	/**  Album folders with audio on disk but no filed track in that folder. */
+	orphanFolders?: OrphanFolderDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
 	deleteLogPath: string,
+	/**  Where renames are logged (`from` → `to`), same data folder as the delete log. */
+	renameLogPath?: string,
+	/**  Discogs catalog thumbs for releases that appear in this scan (`release` → URL). */
+	thumbs?: ReleaseThumbDto[],
 };
 
 /**  One file the three-way audit could not call `agree`. */
@@ -748,6 +822,13 @@ export type LookupProgress = {
 	files: number,
 };
 
+/**  Which bulk actions from a saved report may run. */
+export type MaintenanceApplyOptions = {
+	retag?: boolean,
+	deleteCopies?: boolean,
+	clearStaleRefs?: boolean,
+};
+
 /**  One maintenance scan: bulk plan dry-run, then row-level health findings, one saved report. */
 export type MaintenanceDto = {
 	health: HealthDto,
@@ -756,6 +837,15 @@ export type MaintenanceDto = {
 	reportPath: string,
 	jsonPath: string,
 	canceled: boolean,
+};
+
+/**  Scan or bulk-apply ticks for the Maintenance determinate progress bar. */
+export type MaintenanceProgress = {
+	op: string,
+	phase: string,
+	done: number,
+	total: number,
+	status: string,
 };
 
 /**  One Discogs search hit, as the manual search page lists it. */
@@ -801,7 +891,9 @@ export type NeedsYouView = {
 };
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
-export type Notice = { kind: "release_changed"; release: number } | 
+export type Notice = { kind: "release_changed"; release: number; 
+/**  Filed paths or album folder changed; on-disk artwork may differ. */
+library_disk?: boolean } | 
 /**  Ask `get_engine_status` again. */
 { kind: "engine_changed" } | 
 /**  The floor or the tier order changed: every release page's candidates rank differently. */
@@ -813,6 +905,11 @@ export type Notice = { kind: "release_changed"; release: number } |
  *  this only moves the router, which is the one thing a menu item can meaningfully ask for.
  */
 { kind: "show_page"; page: string } | { kind: "invalidate_all" };
+
+export type OrphanFolderDto = {
+	folder: string,
+	paths: string[],
+};
 
 /**  One palette row. The `kind` tag is how the overlay tells a release from a track without a second field. */
 export type PaletteHitDto = { kind: "release"; release: number; artist: string; title: string; status: string } | { kind: "track"; release: number; artist: string; title: string; position: string; track: string };
@@ -842,6 +939,8 @@ export type PlanDto = {
 	totalBytes: number | null,
 };
 
+export type PlanTrackAvailabilityDto = "pick" | "below-floor" | "no-source";
+
 export type PortCheckDto = {
 	port: number,
 	reachable: boolean,
@@ -860,6 +959,13 @@ export type PreferencesDto = {
 	queueWaitMinutes: number,
 };
 
+export type PrimaryActionDto = {
+	kind: PrimaryKindDto,
+	label: string,
+};
+
+export type PrimaryKindDto = "download" | "take-anyway" | "cancel" | "unskip" | "none";
+
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
 
 export type ReleaseRow = {
@@ -875,6 +981,14 @@ export type ReleaseRow = {
 	search: SearchActivityDto,
 	wanted: number,
 	filed: number,
+	/**  Where this release's tracks stand, for the list's progress bar. The buckets sum to the track count. */
+	progress: TrackProgressDto,
+};
+
+/**  One release's catalog thumb for maintenance list covers. */
+export type ReleaseThumbDto = {
+	release: number,
+	thumbUrl: string | null,
 };
 
 export type ReleaseView = {
@@ -903,6 +1017,8 @@ export type ReleaseView = {
 	 *  cleared, so a release never forgets why a track did not arrive.
 	 */
 	failures: JobFailureDto[],
+	/**  Hero primary action (download / take anyway / cancel / unskip). */
+	primary: PrimaryActionDto,
 };
 
 /**  What a repair rewrote, split by the part a user sees: the rows fixed and the labels that changed. */
@@ -937,6 +1053,15 @@ export type RunningDto = {
 	transfers: number,
 	autoSearch: boolean,
 	autoTransfer: boolean,
+};
+
+export type ScanReleaseArtworkDto = {
+	variants: ArtworkVariantDto[],
+	scannedTracks: number,
+	totalTracks: number,
+	catalogCoverUrl: string | null,
+	/**  True when on-disk art already matches the catalog — hide the compare UI. */
+	settled: boolean,
 };
 
 export type ScheduleDto = {
@@ -1067,12 +1192,28 @@ export type TrackPickDto = {
 	verified: boolean,
 };
 
+/**
+ *  One release's tracks, split into the bar's buckets. `filed` and `found` are green (done, then ready),
+ *  `downloading` is moving, `remaining` needs a hunt, `unwanted` stays empty.
+ */
+export type TrackProgressDto = {
+	filed: number,
+	/**  A missing track with a kept source above the quality floor. */
+	found: number,
+	downloading: number,
+	/**  A missing track with only a below-floor source, or with no source at all. */
+	remaining: number,
+	unwanted: number,
+};
+
 export type TrackRow = {
 	position: string,
 	title: string,
 	durationSeconds: number | null,
 	wanted: boolean,
 	filed: boolean,
+	/**  The library file, when the row is filed: the delete confirm and the log name the same path. */
+	filedPath: string | null,
 	/**  Track searches so far that found nothing, and when the next one runs (P8). Absent outside the loop. */
 	huntMisses: number | null,
 	/**  Milliseconds since the Unix epoch. */
@@ -1084,6 +1225,8 @@ export type TrackRow = {
 	retryAttempts: number | null,
 	/**  Milliseconds since the Unix epoch. */
 	nextRetryAt: number | null,
+	/**  Gap-plan signal for wanted, missing tracks (`null` when filed or not in the plan). */
+	planAvailability: PlanTrackAvailabilityDto | null,
 };
 
 /**  How the store's tracklist compares to a fresh Discogs one. */
@@ -1100,7 +1243,9 @@ export type TransferStateDto = { kind: "requested" } | { kind: "queued_at_peer";
 /**  Milliseconds since the Unix epoch. */
 queued_since: number | null; 
 /**  When this file moves to the next source if nothing changes (story 6.3). */
-moves_on_at: number | null } | { kind: "in_progress"; bytes: number };
+moves_on_at: number | null } | { kind: "in_progress"; 
+/**  Bytes moved so far. A number on the wire: the webview cannot carry a 64-bit integer. */
+bytes: number | null };
 
 /**  A file on disk with no track row and no missing track it names. */
 export type UntrackedDto = {
@@ -1145,11 +1290,16 @@ export type MockCommandHandlers = {
     skipRelease: (args: { releaseId: number }) => null | Promise<null>,
     unskipRelease: (args: { releaseId: number }) => null | Promise<null>,
     removeRelease: (args: { releaseId: number }) => null | Promise<null>,
+    applyDiscogsCoverArt: (args: { releaseId: number }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
+    scanReleaseArtwork: (args: { releaseId: number }) => ScanReleaseArtworkDto | Promise<ScanReleaseArtworkDto>,
+    applyOnDiskArtworkVariant: (args: { releaseId: number; fingerprint: string }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     downloadPicks: (args: { releaseId: number; picks: PickDto[]; wholeRelease: boolean }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
+    setTrackWanted: (args: { releaseId: number; position: string; wanted: boolean }) => null | Promise<null>,
+    huntTrack: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
@@ -1171,16 +1321,25 @@ export type MockCommandHandlers = {
     listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
     clearLibraryReports: () => number | Promise<number>,
     saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
+    readLibraryReport: (args: { id: string; format: string }) => string | Promise<string>,
     writeDiagnostics: () => string | Promise<string>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
+    deleteFiledTrack: (args: { release: number; position: string }) => null | Promise<null>,
+    removeTrack: (args: { release: number; position: string }) => null | Promise<null>,
+    deleteReleaseFiles: (args: { release: number }) => number | Promise<number>,
+    readLibraryPathLog: (args: { kind: string }) => string | Promise<string>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
-    applyLibraryMaintenance: (args: { jsonPath: string }) => EnrichReportDto | Promise<EnrichReportDto>,
+    loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
+    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => EnrichReportDto | Promise<EnrichReportDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
+    clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
+    adoptOrphanFolder: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) => AdoptOrphanFolderDto | Promise<AdoptOrphanFolderDto>,
+    dropDuplicateCopy: (args: { release: number; keeperPath: string; dropPath: string }) => null | Promise<null>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
@@ -1245,11 +1404,16 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "skip_release": return mockCommandHandler(mockHandlers.skipRelease, "skip_release", args);
             case "unskip_release": return mockCommandHandler(mockHandlers.unskipRelease, "unskip_release", args);
             case "remove_release": return mockCommandHandler(mockHandlers.removeRelease, "remove_release", args);
+            case "apply_discogs_cover_art": return mockCommandHandler(mockHandlers.applyDiscogsCoverArt, "apply_discogs_cover_art", args);
+            case "scan_release_artwork": return mockCommandHandler(mockHandlers.scanReleaseArtwork, "scan_release_artwork", args);
+            case "apply_on_disk_artwork_variant": return mockCommandHandler(mockHandlers.applyOnDiskArtworkVariant, "apply_on_disk_artwork_variant", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "download_picks": return mockCommandHandler(mockHandlers.downloadPicks, "download_picks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
+            case "set_track_wanted": return mockCommandHandler(mockHandlers.setTrackWanted, "set_track_wanted", args);
+            case "hunt_track": return mockCommandHandler(mockHandlers.huntTrack, "hunt_track", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
@@ -1271,16 +1435,25 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
             case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
             case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
+            case "read_library_report": return mockCommandHandler(mockHandlers.readLibraryReport, "read_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
+            case "delete_filed_track": return mockCommandHandler(mockHandlers.deleteFiledTrack, "delete_filed_track", args);
+            case "remove_track": return mockCommandHandler(mockHandlers.removeTrack, "remove_track", args);
+            case "delete_release_files": return mockCommandHandler(mockHandlers.deleteReleaseFiles, "delete_release_files", args);
+            case "read_library_path_log": return mockCommandHandler(mockHandlers.readLibraryPathLog, "read_library_path_log", args);
             case "library_maintenance": return mockCommandHandler(mockHandlers.libraryMaintenance, "library_maintenance", args);
+            case "load_library_maintenance": return mockCommandHandler(mockHandlers.loadLibraryMaintenance, "load_library_maintenance", args);
             case "apply_library_maintenance": return mockCommandHandler(mockHandlers.applyLibraryMaintenance, "apply_library_maintenance", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
+            case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
+            case "adopt_orphan_folder": return mockCommandHandler(mockHandlers.adoptOrphanFolder, "adopt_orphan_folder", args);
+            case "drop_duplicate_copy": return mockCommandHandler(mockHandlers.dropDuplicateCopy, "drop_duplicate_copy", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);

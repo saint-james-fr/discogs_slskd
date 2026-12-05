@@ -32,9 +32,29 @@ const report = (overrides: Partial<HealthDto> = {}): HealthDto => ({
   ],
   missingOnDisk: [{ release: 1, position: "A3", title: "Three", path: "/lib/Album/03 Three.flac" }],
   untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
-  extraCopies: [{ release: 1, folder: "/lib/Album", indexed: 3, onDisk: 10, untracked: 7 }],
-  duplicates: [{ release: 1, title: "Paper Girl", copies: 2, creditedVariant: false }],
+  extraCopies: [
+    {
+      release: 1,
+      folder: "/lib/Album",
+      indexed: 3,
+      onDisk: 10,
+      untracked: 7,
+      untrackedPaths: ["/lib/Album/extra.flac"],
+    },
+  ],
+  duplicates: [
+    {
+      release: 1,
+      title: "Paper Girl",
+      copies: 2,
+      creditedVariant: false,
+      copyPaths: [],
+    },
+  ],
+  orphanFolders: [],
   deleteLogPath: "/tmp/library-deletes.tsv",
+  renameLogPath: "/tmp/library-renames.tsv",
+  thumbs: [],
   ...overrides,
 });
 
@@ -53,7 +73,14 @@ it("writes every section the scan found, with what is wrong and where", () => {
 
 it("says so when a section is empty instead of leaving a silent gap", () => {
   const md = reportMarkdown(
-    report({ rows: [], missingOnDisk: [], untracked: [], extraCopies: [], duplicates: [] }),
+    report({
+      rows: [],
+      missingOnDisk: [],
+      untracked: [],
+      extraCopies: [],
+      duplicates: [],
+      orphanFolders: [],
+    }),
   );
 
   expect(md).toContain("Every filed file agrees.");

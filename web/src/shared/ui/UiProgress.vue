@@ -2,23 +2,59 @@
 import UiIcon from "./UiIcon.vue";
 
 /**
- * A search is running and there is nothing to show yet. Not a measured progress bar — nobody knows how many peers
- * will answer — so it is the app saying "still looking", with the mark's flame rather than a spinner, and it
- * disappears the moment the first result lands.
+ * Progress for a long wait. With `value` + `max`, the rail fills for real; without them it is the
+ * indeterminate “still working” flame (search / first scan).
  */
-const { label = "Searching Soulseek", detail } = defineProps<{
+const {
+  label = "Searching Soulseek",
+  detail,
+  value,
+  max,
+  variant = "default",
+} = defineProps<{
   label?: string;
-  /** What the network has said so far, when that is knowable before the answers are. */
+  /** What is known so far (peers answered, file counts, …). */
   detail?: string | undefined;
+  /** Finished units when the total is known. */
+  value?: number | undefined;
+  /** Total units when the total is known. */
+  max?: number | undefined;
+  /** `bar` is the row shape: the rail alone, labelled by the text beside it. */
+  variant?: "default" | "bar";
 }>();
+
+const isDeterminate = (): boolean =>
+  value !== undefined && max !== undefined && max > 0 && Number.isFinite(value) && Number.isFinite(max);
+
+const percent = (): number => {
+  if (!isDeterminate() || value === undefined || max === undefined) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, Math.round((value / max) * 100)));
+};
 </script>
 
 <template>
-  <div class="progress" role="progressbar" :aria-label="label" aria-valuetext="Searching">
-    <span class="rail" aria-hidden="true"><span class="flame" /></span>
-    <span class="label">
+  <div
+    class="progress"
+    :data-variant="variant"
+    role="progressbar"
+    :aria-label="label"
+    :aria-valuemin="isDeterminate() ? 0 : undefined"
+    :aria-valuemax="isDeterminate() ? max : undefined"
+    :aria-valuenow="isDeterminate() ? value : undefined"
+    :aria-valuetext="isDeterminate() ? `${String(percent())}%` : 'Working'"
+  >
+    <span class="rail" aria-hidden="true">
+      <span
+        class="flame"
+        :class="{ determinate: isDeterminate() }"
+        :style="isDeterminate() ? { width: `${String(percent())}%` } : undefined"
+      />
+    </span>
+    <span v-if="variant === 'default'" class="label">
       <UiIcon name="flame" size="sm" />
-      {{ label }}…
+      {{ label }}{{ isDeterminate() ? "" : "…" }}
       <span v-if="detail" class="detail">· {{ detail }}</span>
     </span>
   </div>
@@ -28,6 +64,12 @@ const { label = "Searching Soulseek", detail } = defineProps<{
 .progress {
   display: grid;
   gap: var(--space-xs);
+}
+
+/* Row shape: just the rail, on one line with the text that names it. */
+.progress[data-variant="bar"] {
+  display: block;
+  min-width: 0;
 }
 
 .rail {
@@ -47,6 +89,13 @@ const { label = "Searching Soulseek", detail } = defineProps<{
   border-radius: inherit;
   background: linear-gradient(90deg, var(--color-accent-soft), var(--color-accent), var(--color-accent-soft));
   animation: sweep var(--duration-pulse) var(--ease-out) infinite alternate;
+}
+
+.flame.determinate {
+  width: 0%;
+  background: var(--color-accent);
+  animation: none;
+  transition: width var(--duration-fast) var(--ease-out);
 }
 
 .label {
@@ -76,6 +125,10 @@ const { label = "Searching Soulseek", detail } = defineProps<{
     width: 100%;
     animation: none;
     opacity: var(--opacity-dimmed);
+  }
+
+  .flame.determinate {
+    opacity: 1;
   }
 }
 </style>

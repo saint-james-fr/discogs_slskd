@@ -48,7 +48,7 @@ it("saves a stage the moment its switch moves", async () => {
   });
 });
 
-it("edits the window on a copy, and saves only when asked", async () => {
+it("edits the window on a copy and autosaves it after a pause", async () => {
   const saveSchedule = vi.fn(({ schedule }: { schedule: AutoView["schedule"] }) => ({
     ...autoIdle,
     searchOn: true,
@@ -68,20 +68,17 @@ it("edits the window on a copy, and saves only when asked", async () => {
 
   expect(await screen.findByText("Automation runs 01:00–08:00, every day.")).toBeTruthy();
 
-  const save = screen.getByRole("button", { name: "Save window" });
-  expect(save.hasAttribute("disabled")).toBe(true);
-
-  // Turning a day off changes the copy, not the store.
+  // There is no Save button: the copy settles, then saves itself.
   const days = screen.getByRole("group", { name: "Days" });
   await userEvent.click(within(days).getByRole("button", { name: "Mon" }));
   expect(saveSchedule).not.toHaveBeenCalled();
-  expect(save.hasAttribute("disabled")).toBe(false);
 
-  await userEvent.click(save);
-  expect(saveSchedule).toHaveBeenCalledWith({
-    schedule: expect.objectContaining({
-      days: [false, true, true, true, true, true, true],
-    }) as never,
+  await waitFor(() => {
+    expect(saveSchedule).toHaveBeenCalledWith({
+      schedule: expect.objectContaining({
+        days: [false, true, true, true, true, true, true],
+      }) as never,
+    });
   });
 });
 

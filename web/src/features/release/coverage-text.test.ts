@@ -10,10 +10,12 @@ const track = (position: string, wanted = true): TrackRow => ({
   durationSeconds: null,
   wanted,
   filed: false,
+  filedPath: null,
   huntMisses: null,
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
+  planAvailability: null,
 });
 
 const candidate = (

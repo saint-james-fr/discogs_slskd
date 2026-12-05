@@ -2,7 +2,7 @@
 
 **Status:** ready to implement (2026-12-02)  
 **Brainstorm:** [2026-12-02-library-maintenance-unified-brainstorm.md](../brainstorms/2026-12-02-library-maintenance-unified-brainstorm.md)  
-**Verify on:** `just dev-health-demo` → `http://127.0.0.1:5181/#/library/maintenance`
+**Verify on:** `just dev-web --scratch-db --scratch-library` → `#/library/maintenance` (or `scripts/dev-library-health-demo.sh` for the Broadcast fixture)
 
 ## Goal
 
@@ -73,7 +73,7 @@ One library scan → one DTO → **Maintenance** UI (`UiTabRow` lanes + row fixe
 | Check | Command / action |
 |-------|------------------|
 | Critical paths | `just check` or targeted `cargo test` / `cd web && yarn test` if web-only slice |
-| Demo UI | `just dev-health-demo`, scan, all tabs, rename/tag/file/delete, plan apply on fixture |
+| Demo UI | dev-web scratch or health demo script; scan, all tabs, rename/tag/file/delete, plan apply |
 | Typecheck | `cd web && yarn typecheck` |
 
 **Done when:** one scan on demo &lt;10s; six fixture issues visible across tabs; report file appears; apply gated; Settings has no second scan.

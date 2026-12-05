@@ -81,7 +81,12 @@ const done = () => {
 
 <template>
   <main class="setup" tabindex="-1" aria-labelledby="setup-title" :aria-busy="settings.isPending.value">
-    <UiPageHeader title="Set up darksoulseek" title-id="setup-title" />
+    <UiPageHeader
+      eyebrow="Welcome"
+      title="Set up darksoulseek"
+      title-id="setup-title"
+      description="Connect the folders and accounts the app needs. Everything can be changed later in Settings."
+    />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
     <UiEmptyState
       v-else-if="!settings.data.value"
@@ -171,7 +176,8 @@ const done = () => {
   gap: var(--space-2xl);
   max-width: 640px;
   margin-inline: auto;
-  padding: 0 var(--space-2xl) var(--space-2xl);
+  padding: env(safe-area-inset-top) var(--space-2xl) calc(var(--space-2xl) + env(safe-area-inset-bottom));
+  min-height: 100dvh;
 }
 
 .section {

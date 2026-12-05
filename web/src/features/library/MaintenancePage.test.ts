@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -45,9 +45,32 @@ const health = () => ({
   ],
   missingOnDisk: [{ release: 1, position: "A3", title: "Three", path: "/lib/Album/03 Three.flac" }],
   untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
-  extraCopies: [{ release: 1, folder: "/lib/Album", indexed: 3, onDisk: 10, untracked: 7 }],
-  duplicates: [{ release: 1, title: "Paper Girl", copies: 2, creditedVariant: false }],
+  extraCopies: [
+    {
+      release: 1,
+      folder: "/lib/Album",
+      indexed: 3,
+      onDisk: 10,
+      untracked: 7,
+      untrackedPaths: ["/lib/Album/extra.flac"],
+    },
+  ],
+  duplicates: [
+    {
+      release: 1,
+      title: "Paper Girl",
+      copies: 2,
+      creditedVariant: false,
+      copyPaths: [
+        { position: "A1", path: "/lib/Album/a.flac" },
+        { position: "A1", path: "/lib/Album/b.flac" },
+      ],
+    },
+  ],
+  orphanFolders: [],
   deleteLogPath: "/tmp/library-deletes.tsv",
+  renameLogPath: "/tmp/library-renames.tsv",
+  thumbs: [],
 });
 
 const maintenance = () => ({
@@ -63,6 +86,71 @@ const openLane = async (name: string | RegExp) => {
   await userEvent.click(await screen.findByRole("link", { name }));
 };
 
+it("hydrates from the latest maintenance report without scanning", async () => {
+  const loadLibraryMaintenance = vi.fn(() => maintenance());
+  const libraryMaintenance = vi.fn(() => maintenance());
+  const listLibraryReports = vi.fn(() => [
+    {
+      id: "maintenance-1",
+      kind: "maintenance",
+      at: 1,
+      markdown: "/data/maintenance.md",
+      json: "/data/maintenance.json",
+      markdownBytes: 10,
+      jsonBytes: 10,
+    },
+  ]);
+  mockApp({ getSettings: () => onboarded, loadLibraryMaintenance, libraryMaintenance, listLibraryReports });
+  await renderApp("/library/maintenance");
+
+  await openLane(/Names & tags/);
+  expect(loadLibraryMaintenance).toHaveBeenCalledWith({ jsonPath: null });
+  expect(libraryMaintenance).not.toHaveBeenCalled();
+});
+
+it("stop scan calls cancelCleanup and keeps the hydrated session", async () => {
+  const prior = maintenance();
+  let resolveScan: ((value: ReturnType<typeof maintenance>) => void) | undefined;
+  const libraryMaintenance = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof maintenance>>((resolve) => {
+        resolveScan = resolve;
+      }),
+  );
+  const cancelCleanup = vi.fn();
+  const loadLibraryMaintenance = vi.fn(() => prior);
+  const listLibraryReports = vi.fn(() => [
+    {
+      id: "maintenance-1",
+      kind: "maintenance",
+      at: 1,
+      markdown: "/data/maintenance.md",
+      json: "/data/maintenance.json",
+      markdownBytes: 10,
+      jsonBytes: 10,
+    },
+  ]);
+  mockApp({
+    getSettings: () => onboarded,
+    loadLibraryMaintenance,
+    libraryMaintenance,
+    listLibraryReports,
+    cancelCleanup,
+  });
+  await renderApp("/library/maintenance");
+  await openLane(/Names & tags/);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan again" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(cancelCleanup).toHaveBeenCalled();
+
+  resolveScan?.({ ...prior, canceled: true });
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+  expect(await screen.findByText(/Old Name\.flac/)).toBeTruthy();
+});
+
 it("scans, then renames a name and writes a tag", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
   const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
@@ -73,24 +161,37 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(libraryMaintenance).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Names & tags/);
-  const findings = await screen.findByRole("table", { name: /Name and tag fixes/ });
-  expect(within(findings).getByText("Name Wrong")).toBeTruthy();
-  expect(within(findings).getByText("Old Name.flac")).toBeTruthy();
+  expect(await screen.findByText(/Old Name\.flac/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
   expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
-  expect(screen.queryByText("Old Name.flac")).toBeNull();
+  expect(await screen.findByRole("status", { name: "Done" })).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
+  });
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await userEvent.click(await screen.findByRole("button", { name: "Write tag" }));
   expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
-  expect(screen.queryByRole("table", { name: /Name and tag fixes/ })).toBeNull();
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Write tag" })).toBeNull();
+  });
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await openLane(/Duplicates/);
   const copies = await screen.findByRole("list", { name: /Duplicate copies/ });
   expect(within(copies).getByText("Paper Girl")).toBeTruthy();
   expect(copies.textContent).toContain("2 copies");
+});
+
+it("scoped route scans on mount and does not full-hub hydrate", async () => {
+  const loadLibraryMaintenance = vi.fn(() => maintenance());
+  const libraryMaintenance = vi.fn(() => maintenance());
+  mockApp({ getSettings: () => onboarded, loadLibraryMaintenance, libraryMaintenance });
+  await renderApp("/library/maintenance?release=1");
+
+  expect(libraryMaintenance).toHaveBeenCalledWith({ release: 1 });
+  expect(loadLibraryMaintenance).not.toHaveBeenCalled();
 });
 
 it("scans one release when the release page links here, and widens on request", async () => {
@@ -100,7 +201,7 @@ it("scans one release when the release page links here, and widens on request", 
 
   expect(libraryMaintenance).toHaveBeenCalledWith({ release: 1 });
   await openLane(/Names & tags/);
-  expect(await screen.findByRole("table", { name: /Name and tag fixes/ })).toBeTruthy();
+  expect(await screen.findByText(/Old Name\.flac/)).toBeTruthy();
   expect(screen.getByText(/Showing one release/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Scan the library" }));
@@ -124,15 +225,50 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Names & tags/);
-  await screen.findByRole("table", { name: /Name and tag fixes/ });
+  await screen.findByText(/Old Name\.flac/);
   await userEvent.click(screen.getByRole("button", { name: "Rename all 1 file" }));
 
   expect(renameTracks).toHaveBeenCalledWith({
     rows: [{ release: 1, position: "A1", path: "/lib/Album/Old Name.flac" }],
   });
-  expect(screen.queryByText("Old Name.flac")).toBeNull();
+  expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
   expect(await screen.findByText(/Renamed 1 file/)).toBeTruthy();
+});
+
+it("clears a broken filed path and removes the row without rescanning", async () => {
+  const broken = {
+    release: 1,
+    artist: "Artist",
+    album: "Album",
+    position: "A2",
+    stored: "Ghost",
+    tagTitle: "",
+    tagTrack: "A2",
+    file: "Ghost.flac",
+    path: "/lib/Album/Ghost.flac",
+    class: "missing_file",
+  };
+  const libraryMaintenance = vi.fn(() => ({
+    ...maintenance(),
+    health: {
+      ...health(),
+      summary: { ...health().summary, missingFile: 1 },
+      rows: [...health().rows, broken],
+    },
+  }));
+  const clearStaleFiled = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, clearStaleFiled });
+  await renderApp("/library/maintenance");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await openLane(/Broken files/);
+  await userEvent.click(await screen.findByRole("button", { name: "Clear reference" }));
+  expect(clearStaleFiled).toHaveBeenCalledWith({ release: 1, position: "A2" });
+  expect(await screen.findByRole("status", { name: "Done" })).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.queryByText("Ghost.flac")).toBeNull();
+  });
 });
 
 it("files a missing-on-disk file and deletes an untracked one", async () => {
@@ -145,7 +281,7 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Rescue missing/);
-  await userEvent.click(await screen.findByRole("button", { name: "File it" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Link to catalog" }));
   expect(fileLocalFile).toHaveBeenCalledWith({
     release: 1,
     position: "A3",

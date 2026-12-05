@@ -189,9 +189,12 @@ impl World {
         assert!(
             !sent.is_empty()
                 && sent.len() <= 3
-                && sent
-                    .iter()
-                    .all(|notice| *notice == Notice::ReleaseChanged(id)),
+                && sent.iter().all(|notice| {
+                    matches!(
+                        notice,
+                        Notice::ReleaseChanged { release, .. } if *release == id
+                    )
+                }),
             "a download announces the release it created and queued, and nothing else\n{}",
             self.timeline.render()
         );
@@ -241,7 +244,7 @@ impl World {
             format!("kept Discogs release {} as release {}", discogs.0, id.0),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(id, committed);
+        self.check_notices(id, committed, false);
         self.run_until_idle();
         id
     }
@@ -272,7 +275,7 @@ impl World {
             ),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(release, committed);
+        self.check_notices(release, committed, false);
         result
     }
 }

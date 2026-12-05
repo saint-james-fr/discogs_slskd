@@ -355,6 +355,7 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
     tracks: &[FiledTrack],
     missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
     canceled: impl Fn() -> bool + Sync + Send,
+    on_progress: Option<&(dyn Fn(u32, u32) + Sync)>,
 ) -> Option<RunReport> {
     use std::sync::Mutex;
 
@@ -364,11 +365,19 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
     let snapshots: Vec<Mutex<Option<TagSnapshot>>> =
         tracks.iter().map(|_| Mutex::new(None)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let finished = std::sync::atomic::AtomicUsize::new(0);
+    let tag_total = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
+    let report = |done: usize| {
+        if let Some(on_progress) = on_progress {
+            on_progress(u32::try_from(done).unwrap_or(u32::MAX), tag_total);
+        }
+    };
 
     std::thread::scope(|scope| {
         let workers = READ_CONCURRENCY.min(tracks.len().max(1));
         for _ in 0..workers {
             let next = &next;
+            let finished = &finished;
             let snapshots = &snapshots;
             scope.spawn(move || {
                 loop {
@@ -380,13 +389,14 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
                         break;
                     };
                     // `build_run_report` skips a tagged, unchanged file itself; reading it here would defeat that.
-                    if track.already_tagged() {
-                        continue;
+                    if !track.already_tagged() {
+                        let read = tag_snapshot(&track.path);
+                        *snapshots[index]
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = read;
                     }
-                    let read = tag_snapshot(&track.path);
-                    *snapshots[index]
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = read;
+                    let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    report(done);
                 }
             });
         }
@@ -549,7 +559,8 @@ mod tests {
     #[test]
     fn a_canceled_pass_returns_no_report() {
         let missing = HashMap::new();
-        let report = build_report_from_disk(&crate::library::StdLibraryFs, &[], &missing, || true);
+        let report =
+            build_report_from_disk(&crate::library::StdLibraryFs, &[], &missing, || true, None);
         assert!(
             report.is_none(),
             "a canceled pass must not hand back a report"
@@ -878,6 +889,7 @@ mod tests {
                     indexed: 1,
                     on_disk: 23,
                     untracked: 22,
+                    untracked_paths: Vec::new(),
                 }),
                 missing_on_disk: vec![MissingButPresent {
                     release: ReleaseId(1),

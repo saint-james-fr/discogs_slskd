@@ -140,6 +140,20 @@ pub enum History {
     TrackRepathed {
         position: Position,
     },
+    /// The user cleared a filed path that no longer exists on disk.
+    StaleFileCleared {
+        position: Position,
+    },
+    /// The user removed this row from the release; the tracklist no longer lists it.
+    TrackRemoved {
+        position: Position,
+        /// The caller also deleted and logged the filed file.
+        file: bool,
+    },
+    /// The user deleted filed copies; the rows stay, missing and huntable.
+    FiledFilesDeleted {
+        positions: Vec<Position>,
+    },
     /// The user asked for a track search now, skipping its wait (P8).
     SearchForced {
         position: Position,
@@ -173,6 +187,8 @@ pub enum Rejected {
     NothingToHunt,
     #[error("track {0:?} is not wanted")]
     TrackNotWanted(Position),
+    #[error("track {0:?} still has an active transfer")]
+    TrackTransferring(Position),
     #[error("sync for Discogs release {got:?} sent to release linked to {expected:?}")]
     DiscogsMismatch { expected: DiscogsId, got: DiscogsId },
     #[error("tracklist has position {0:?} twice")]

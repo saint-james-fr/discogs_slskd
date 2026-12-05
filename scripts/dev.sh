@@ -1,32 +1,44 @@
 #!/usr/bin/env bash
 # One dev workflow, two faces: the desktop app, or the daemon with Vite in front. Both run on a store and folders
-# that are the dev's to break; only an explicit flag points either at the live ones.
+# that are the dev's to break. Nothing here points at the production store or the real library.
 #
 #   just dev-desktop [flags]   # Tauri app (debug): its own store, the bundled slskd
 #   just dev-web     [flags]   # daemon on 6767, Vite HMR on 5180, slskd in Docker on 5030
 #   just dev-reset   [mode]    # wipe .dev (or one mode's)
 #
-# Two axes, three states each. An unstated axis follows the store, so one flag gives a whole safe pair:
+# Ports are per-run, so two worktrees can run side by side:
 #
-#   (nothing)          dev      dev      .dev/<mode>/, seeded from your live store on first run
+#   PORT=6768 VITE_PORT=5181 SLSKD_PORT=5031 SLSKD_WEB_PORT=50301 just dev-web --scratch-db --scratch-library
+#
+# Two axes. An unstated axis follows the store:
+#
+#   (nothing)          dev      dev      .dev/<mode>/, seeded once from the production store
 #   --scratch-db       scratch  scratch  a temp folder for this run, removed on exit
 #   --fresh-db         fresh    scratch  an empty store (migrated, no seed) for a real onboarding
 #   --scratch-library  dev      scratch
-#   --real-db          real     real     your live data folder and the folders it names
-#   --real-library     dev      real
 #   --assets                            build web/dist too (the daemon's own page on 6767); otherwise
 #                                       only when it is missing, since Vite serves the dev UI
 #   --dry-run                           print what the two axes resolve to, and stop
 #
-# A scratch library needs a store of its own (writing the folder paths into your live store would leave the real
-# app pointing at temp folders), so --real-db refuses it. --real-library with a dev or scratch store is allowed
-# and warned about: the downloads and filed files land in your real folders.
+# Downloads and filed files always land in the dev folders or a temp folder. The production store is read once,
+# read-only, only to seed a copy on first run; it is never written.
+#
+# Soulseek: dev may use any account except the live one. Put DSS_DEV_SOULSEEK_USER and DSS_DEV_SOULSEEK_PASS in a
+# gitignored .dev.env to use a dev account; without them slskd starts disconnected. The live account is refused, and
+# a seeded dev store has its Soulseek username and password stripped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
+# A gitignored .dev.env can hold DSS_DEV_SOULSEEK_USER/PASS (and any other dev-only setting). It is deliberately not
+# exported: the values stay in this script instead of leaking into the daemon and the app.
+if [[ -f "$repo/.dev.env" ]]; then
+    # shellcheck source=/dev/null
+    . "$repo/.dev.env"
+fi
+
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
     exit 0
 }
 
@@ -65,11 +77,13 @@ dev="$repo/.dev"
 daemon="target/debug/darksoulseekd"
 PORT="${PORT:-6767}"
 VITE_PORT="${VITE_PORT:-5180}"
-SLSKD_PORT=5030
-SLSKD_WEB_PORT=50300
+SLSKD_PORT="${SLSKD_PORT:-5030}"
+SLSKD_WEB_PORT="${SLSKD_WEB_PORT:-50300}"
 USERNAME="admin"
 PASSWORD="admin"
-container="darksoulseek-dev-web-$$"
+# Named for this checkout and this run: cleanup can then tell a live sibling worktree's engine from an orphan.
+source "$repo/scripts/dev-engines.sh"
+container="$(engine_container_name "$repo" "$$")"
 db=""
 library=""
 assets=""
@@ -78,10 +92,8 @@ dry_run=""
 flag_name() {
     case "$1:$2" in
     store:scratch) printf -- '--scratch-db' ;;
-    store:real) printf -- '--real-db' ;;
     store:fresh) printf -- '--fresh-db' ;;
     library:scratch) printf -- '--scratch-library' ;;
-    library:real) printf -- '--real-library' ;;
     esac
 }
 
@@ -103,9 +115,7 @@ while (($#)); do
     case "$1" in
     --scratch-db) store_flag scratch ;;
     --fresh-db) store_flag fresh ;;
-    --real-db) store_flag real ;;
     --scratch-library) library_flag scratch ;;
-    --real-library) library_flag real ;;
     --assets) assets=1 ;;
     --dry-run) dry_run=1 ;;
     -h | --help) usage ;;
@@ -117,29 +127,27 @@ done
 db="${db:-dev}"
 if [[ -z "$library" ]]; then
     case "$db" in
-    real) library=real ;;
     scratch | fresh) library=scratch ;;
     *) library=dev ;;
     esac
 fi
 
-[[ -f "$live/app.db" ]] || die "no live store at $live (set DSS_LIVE_DATA to the folder holding app.db)"
+[[ -f "$live/app.db" ]] || die "no production store at $live (set DSS_LIVE_DATA to the folder holding app.db)"
 if [[ -n "$assets" && "$mode" != web ]]; then
     die "--assets is for dev-web: the desktop serves its own UI"
 fi
-if [[ "$library" == scratch && "$db" == real ]]; then
-    die "a scratch library needs a store of its own: add --scratch-db so the folder paths are not written into your live store"
-fi
-# One app on one store: the live store's own app may already be open, and a second writer doubles every job.
-live_open=""
-if lsof -nP -t "$live/app.db" >/dev/null 2>&1; then
-    live_open=1
-fi
-if [[ "$db" == real && -n "$live_open" ]]; then
-    die "your live store is open (quit the running app first); or use --scratch-db for a copy of it"
-fi
-if [[ "$library" == real && -n "$live_open" ]]; then
-    say "warning: the live app has the library open; only one app should file into it"
+
+# A worktree has its own node_modules; fail before seeding or building rather than at the Vite/tauri exec.
+need_web_bin() {
+    [[ -x "web/node_modules/.bin/$1" ]] ||
+        die "web/node_modules is missing; run \`yarn --cwd web install --frozen-lockfile\` here (each worktree installs its own)"
+}
+if [[ -z "$dry_run" ]]; then
+    if [[ "$mode" == desktop ]]; then
+        need_web_bin tauri
+    else
+        need_web_bin vite
+    fi
 fi
 
 # One folder for the run when either axis is throwaway: the store, the folders, or both live in it.
@@ -149,17 +157,11 @@ if [[ "$db" == scratch || "$db" == fresh || "$library" == scratch ]]; then
     root="$(mktemp -d "${tmp%/}/darksoulseek-$mode.XXXXXX")"
 fi
 case "$db" in
-real) data="$live" ;;
 dev) data="$dev/$mode/data" ;;
 scratch | fresh) data="$root/data" ;;
 esac
 base=""
 case "$library" in
-real)
-    library_dir=""
-    downloads=""
-    incomplete=""
-    ;;
 dev) base="$dev/$mode" ;;
 scratch) base="$root" ;;
 esac
@@ -187,23 +189,6 @@ with sqlite3.connect(db) as con:
 PY
 }
 
-# The live folders, copied into a store of our own: --real-library without touching the live store.
-point_folders_from_live() {
-    python3 - "$live/app.db" "$1" <<'PY'
-import sqlite3, sys
-
-live, dev = sys.argv[1:3]
-keys = ("folders.library", "folders.downloads", "folders.incomplete")
-with sqlite3.connect(f"file:{live}?mode=ro", uri=True) as src:
-    values = dict(src.execute("SELECT key, value FROM settings WHERE key IN (?, ?, ?)", keys))
-missing = [key.partition(".")[2] for key in keys if not values.get(key)]
-if missing:
-    sys.exit(f"your live store names no {', '.join(missing)} folder; open the live app and set them once")
-with sqlite3.connect(dev) as dst:
-    dst.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", values.items())
-PY
-}
-
 # The engine the web daemon talks to, and the two port numbers it would otherwise read from a live store.
 point_engine() {
     python3 - "$1" "$2" <<'PY'
@@ -215,17 +200,6 @@ with sqlite3.connect(db) as con:
         "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
         [("engine.mode", "external"), ("engine.external_url", f"http://127.0.0.1:{port}")],
     )
-PY
-}
-
-live_folder() {
-    python3 - "$live/app.db" "$1" <<'PY'
-import sqlite3, sys
-
-live, key = sys.argv[1:3]
-with sqlite3.connect(f"file:{live}?mode=ro", uri=True) as con:
-    row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-print(row[0] if row else "")
 PY
 }
 
@@ -242,39 +216,98 @@ except FileNotFoundError:
 PY
 }
 
+# Writes a dev Soulseek account into the store and its secrets file, the two places both dev modes read.
+write_soulseek_account() {
+    python3 - "$1" "$2" "$3" "$4" <<'PY'
+import json, os, sqlite3, sys, tempfile
+
+db, secrets, username, password = sys.argv[1:5]
+with sqlite3.connect(db) as con:
+    con.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('soulseek.username', ?)",
+        (username,),
+    )
+try:
+    with open(secrets) as file:
+        data = json.load(file)
+except FileNotFoundError:
+    data = {}
+data["soulseek-password"] = password
+fd, path = tempfile.mkstemp(dir=os.path.dirname(secrets) or ".")
+with os.fdopen(fd, "w") as file:
+    json.dump(data, file)
+os.chmod(path, 0o600)
+os.replace(path, secrets)
+PY
+}
+
+# Copies the live secrets a dev store still needs (Discogs, the external engine key) but never the Soulseek password.
+copy_dev_secrets() {
+    python3 - "$1" "$2" <<'PY'
+import json, os, sys, tempfile
+
+source, dest = sys.argv[1:3]
+with open(source) as file:
+    data = json.load(file)
+data.pop("soulseek-password", None)
+fd, path = tempfile.mkstemp(dir=os.path.dirname(dest) or ".")
+with os.fdopen(fd, "w") as file:
+    json.dump(data, file)
+os.chmod(path, 0o600)
+os.replace(path, dest)
+PY
+}
+
+# Removes a live Soulseek account from a dev store, leaving every other secret alone.
+scrub_soulseek_account() {
+    python3 - "$1" "$2" <<'PY'
+import json, os, sqlite3, sys, tempfile
+
+db, secrets = sys.argv[1:3]
+with sqlite3.connect(db) as con:
+    con.execute("DELETE FROM settings WHERE key = 'soulseek.username'")
+try:
+    with open(secrets) as file:
+        data = json.load(file)
+except FileNotFoundError:
+    data = {}
+if "soulseek-password" in data:
+    del data["soulseek-password"]
+    fd, path = tempfile.mkstemp(dir=os.path.dirname(secrets) or ".")
+    with os.fdopen(fd, "w") as file:
+        json.dump(data, file)
+    os.chmod(path, 0o600)
+    os.replace(path, secrets)
+PY
+}
+
 show_plan() {
     local store_note="" library_note=""
     case "$db" in
-    dev) store_note="seeded from your live store on first run" ;;
+    dev) store_note="seeded from the production store on first run" ;;
     scratch) store_note="a per-run copy, removed on exit" ;;
     fresh) store_note="empty and migrated, removed on exit" ;;
-    real) store_note="LIVE, the store the real app writes" ;;
     esac
     case "$library" in
     dev) library_note="your dev folders" ;;
     scratch) library_note="empty, removed on exit" ;;
-    real) library_note="LIVE, the folders your real app names" ;;
     esac
     say "mode     $mode"
-    local word
-    word="$(case "$db" in real) printf live ;; *) printf '%s' "$db" ;; esac)/$(case "$library" in real) printf live ;; *) printf '%s' "$library" ;; esac)"
     say "store    $db ($store_note)"
     say "         $data"
     say "library  $library ($library_note)"
     say "         $library_dir"
     say "         downloads $downloads"
     say "         incomplete $incomplete"
-    say "badge    DEV · store ${word%/*} · library ${word#*/}"
+    say "badge    DEV · store $db · library $library"
+    if [[ "$mode" == web ]]; then
+        say "ports    daemon $PORT · vite $VITE_PORT · slskd $SLSKD_PORT · slskd-web $SLSKD_WEB_PORT"
+        say "engine   container $container"
+    fi
+    if [[ -n "${soulseek_note:-}" ]]; then
+        say "soulseek $soulseek_note"
+    fi
 }
-
-if [[ "$library" == real ]]; then
-    library_dir="$(live_folder folders.library)"
-    downloads="$(live_folder folders.downloads)"
-    incomplete="$(live_folder folders.incomplete)"
-    for folder in "$library_dir" "$downloads" "$incomplete"; do
-        [[ -d "$folder" ]] || die "the live folder $folder is not reachable; mount it or use --scratch-library"
-    done
-fi
 
 # Read by `get_app_info`: the shell badges a dev run and names its store and library.
 export DSS_DEV_STATUS="{\"mode\":\"$mode\",\"store\":\"$db\",\"library\":\"$library\"}"
@@ -289,20 +322,15 @@ if [[ -n "$base" ]]; then
     mkdir -p "$library_dir" "$downloads" "$incomplete"
 fi
 
-previous_posture=""
-if [[ "$db" == real ]]; then
-    previous_posture="$(cat "$live/posture" 2>/dev/null || true)"
-fi
-
 say "preparing the $mode dev set"
 if [[ "$db" == fresh ]]; then
     mkdir -p "$data"
     cargo build -q -p dss-daemon
     "$daemon" migrate --data-dir "$data" >/dev/null
-    # The store is empty; the credentials are not. A fresh run still signs in to Discogs and Soulseek.
+    # The store is empty; the Discogs token and engine key are not. Soulseek is deliberately not copied: dev uses
+    # its own account (DSS_DEV_SOULSEEK_USER/PASS) or starts disconnected.
     if [[ -f "$live/secrets.json" ]]; then
-        cp "$live/secrets.json" "$data/secrets.json"
-        chmod 600 "$data/secrets.json"
+        copy_dev_secrets "$live/secrets.json" "$data/secrets.json"
     fi
 fi
 if [[ "$db" == dev || "$db" == scratch ]]; then
@@ -311,19 +339,51 @@ if [[ "$db" == dev || "$db" == scratch ]]; then
         say "seeding the store from $live"
         sqlite3 "$live/app.db" "VACUUM INTO '$data/app.db'"
         if [[ -f "$live/secrets.json" ]]; then
-            cp "$live/secrets.json" "$data/secrets.json"
-            chmod 600 "$data/secrets.json"
+            copy_dev_secrets "$live/secrets.json" "$data/secrets.json"
         fi
     fi
 fi
-if [[ "$db" != real ]]; then
-    if [[ "$library" == real ]]; then
-        point_folders_from_live "$data/app.db"
-        say "warning: the folders are real; downloads and filed files land in $library_dir"
+point_folders "$data/app.db" "$library_dir" "$downloads" "$incomplete"
+
+# Dev may sign slskd in with any Soulseek account except the live one. One account cannot be signed in twice: the
+# second login kicks the first, and slskd deliberately does not retry after a kick. This is the guard that keeps a
+# local dev run from taking the deployed stack down (and vice versa).
+live_account="$(sqlite3 "$live/app.db" "select value from settings where key='soulseek.username'" 2>/dev/null || true)"
+live_password="$(secret "$live/secrets.json" soulseek-password)"
+dev_account="${DSS_DEV_SOULSEEK_USER:-}"
+dev_password="${DSS_DEV_SOULSEEK_PASS:-}"
+soulseek_note=""
+
+if [[ -n "$dev_account" || -n "$dev_password" ]]; then
+    [[ -n "$dev_account" && -n "$dev_password" ]] ||
+        die "set both DSS_DEV_SOULSEEK_USER and DSS_DEV_SOULSEEK_PASS (or neither)"
+    [[ "$dev_account" != "$live_account" ]] ||
+        die "refusing to run dev as the live Soulseek account ($live_account); use any other account"
+    [[ -z "$live_password" || "$dev_password" != "$live_password" ]] ||
+        die "refusing to run dev with the live Soulseek password; use another account"
+    write_soulseek_account "$data/app.db" "$data/secrets.json" "$dev_account" "$dev_password"
+    soulseek_note="dev account $dev_account"
+else
+    dev_account="$(sqlite3 "$data/app.db" "select value from settings where key='soulseek.username'" 2>/dev/null || true)"
+    dev_password="$(secret "$data/secrets.json" soulseek-password)"
+    if [[ -n "$live_account" ]]; then
+        if [[ "$dev_account" == "$live_account" ]] ||
+            { [[ -n "$live_password" ]] && [[ "$dev_password" == "$live_password" ]]; }; then
+            scrub_soulseek_account "$data/app.db" "$data/secrets.json"
+            dev_account=""
+            dev_password=""
+            say "Soulseek: removed the live account from this dev store"
+        fi
+    fi
+    if [[ -n "$dev_account" && -n "$dev_password" ]]; then
+        soulseek_note="dev account $dev_account"
     else
-        point_folders "$data/app.db" "$library_dir" "$downloads" "$incomplete"
+        soulseek_note="none — engine starts disconnected (set DSS_DEV_SOULSEEK_USER/PASS in .dev.env)"
     fi
 fi
+say "Soulseek: $soulseek_note"
+# The app refuses to save this account while a dev run is active: the deployed stack owns it.
+export DSS_LIVE_SOULSEEK_USER="$live_account"
 
 # Everything this run starts is stopped again, whichever mode it was: the web side's tasks, the container, and a
 # scratch folder (KEEP=1 keeps it for debugging).
@@ -359,11 +419,6 @@ cleanup() {
         say "removing the slskd container"
         docker rm -f "$container" >/dev/null 2>&1 || true
     fi
-    # The marker names the last owner; an installed build from before the lock reads it and would refuse a folder
-    # a dev run took over. Put back what the user's own app expects.
-    if [[ "$db" == real && -n "$previous_posture" ]]; then
-        printf '%s\n' "$previous_posture" >"$live/posture" 2>/dev/null || true
-    fi
     if [[ -n "$root" ]]; then
         if [[ "${KEEP:-0}" == "1" ]]; then
             say "kept $root (KEEP=1)"
@@ -387,12 +442,11 @@ if [[ "$mode" == desktop ]]; then
 fi
 
 command -v docker >/dev/null || die "docker is needed for the dev engine"
-# A run killed outright (SIGKILL cannot be trapped) leaves its container and temp folder behind. A folder from a
-# run younger than an hour is left alone, in case it is still in use.
+# A run killed outright (SIGKILL cannot be trapped) leaves its container and temp folder behind. Only a container
+# whose dev.sh PID is gone is removed: a sibling worktree's engine has a live PID and is left alone. A folder from
+# a run younger than an hour is left alone, in case it is still in use.
 say "cleaning up stale dev engines"
-for stale in $(docker ps -a --format '{{.Names}}' | grep -E '^(darksoulseek-dev-web|darksoulseek-web)-' || true); do
-    docker rm -f "$stale" >/dev/null 2>&1 || true
-done
+reap_stale_engines
 tmp="${TMPDIR:-/tmp}"
 for stale in "${tmp%/}"/darksoulseek-*; do
     if [[ -d "$stale" && "$stale" != "$root" ]]; then
@@ -401,14 +455,14 @@ for stale in "${tmp%/}"/darksoulseek-*; do
 done
 for port in "$PORT" "$VITE_PORT" "$SLSKD_PORT" "$SLSKD_WEB_PORT"; do
     if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-        die "port $port is already taken; stop what uses it (PORT=… picks another UI port)"
+        die "port $port is already taken; give this run its own PORT, VITE_PORT, SLSKD_PORT and SLSKD_WEB_PORT (docs/agents/concurrent-sessions.md)"
     fi
 done
 
 say "building the daemon"
 cargo build -q -p dss-daemon
-if [[ -n "$assets" || ! -d web/dist ]]; then
-    say "building the web bundle (the daemon's own page)"
+if [[ -n "$assets" ]]; then
+    say "building the web bundle (served from the daemon on $PORT)"
     (cd web && yarn -s build >/dev/null)
 fi
 
@@ -419,21 +473,18 @@ if [[ ! -f "$data/password" ]]; then
     printf '%s\n' "$PASSWORD" | "$daemon" passwd --data-dir "$data" --username "$USERNAME" >/dev/null
 fi
 
-account="$(sqlite3 "$data/app.db" "select value from settings where key='soulseek.username'")"
-if [[ -z "$account" && "$db" == fresh ]]; then
-    # A fresh store has no account yet; the engine still signs in with the live one, or nothing could search.
-    account="$(sqlite3 "$live/app.db" "select value from settings where key='soulseek.username'")"
-    say "the fresh store has no Soulseek account; slskd signs in with the live one ($account)"
-fi
-[[ -n "$account" ]] || die "the store has no Soulseek username to sign slskd in with"
-password="$(secret "$data/secrets.json" soulseek-password)"
-[[ -n "$password" ]] || die "the store has no Soulseek password; connect Soulseek in the app once (or seed from a live store that has one)"
 key="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 
-say "starting slskd with the store's account ($account)"
+engine_auth=()
+if [[ -n "$dev_account" && -n "$dev_password" ]]; then
+    engine_auth=(-e SLSKD_SLSK_USERNAME="$dev_account" -e SLSKD_SLSK_PASSWORD="$dev_password")
+    say "starting slskd with the dev Soulseek account ($dev_account)"
+else
+    engine_auth=(-e SLSKD_FLAGS_NO_CONNECT=true)
+    say "starting slskd disconnected: no dev Soulseek account"
+fi
 docker run -d --name "$container" \
-    -e SLSKD_SLSK_USERNAME="$account" \
-    -e SLSKD_SLSK_PASSWORD="$password" \
+    "${engine_auth[@]}" \
     -e SLSKD_API_KEY="$key" \
     -e SLSKD_DOWNLOADS_DIR=/downloads \
     -e SLSKD_INCOMPLETE_DIR=/incomplete \
@@ -453,9 +504,34 @@ done
 curl -fsS -o /dev/null -H "X-API-Key: $key" "http://127.0.0.1:$SLSKD_PORT/api/v0/application" ||
     die "slskd did not answer on $SLSKD_PORT; docker logs $container"
 
+web_daemon_assets() {
+    if [[ -n "$assets" ]]; then
+        [[ -d web/dist ]] || die "run with --assets after yarn build in web/"
+        printf '%s\n' web/dist
+        return
+    fi
+    # The daemon requires --assets for its fallback route; web/dist there would be stale. A redirect nudges :6767 → Vite.
+    local stub="$data/dev-web-assets"
+    mkdir -p "$stub"
+    cat >"$stub/index.html" <<EOF
+<!doctype html>
+<meta charset="utf-8">
+<title>darksoulseek dev</title>
+<meta http-equiv="refresh" content="0; url=http://127.0.0.1:$VITE_PORT/">
+<p>Dev UI is on <a href="http://127.0.0.1:$VITE_PORT/">http://127.0.0.1:$VITE_PORT/</a> (Vite HMR).</p>
+EOF
+    printf '%s\n' "$stub"
+}
+
 start_daemon() {
-    if [[ -d web/dist ]]; then
-        "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" --assets web/dist &
+    local asset_dir=()
+    if [[ "$mode" == "web" ]]; then
+        asset_dir=(--assets "$(web_daemon_assets)")
+    elif [[ -n "$assets" && -d web/dist ]]; then
+        asset_dir=(--assets web/dist)
+    fi
+    if ((${#asset_dir[@]})); then
+        "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" "${asset_dir[@]}" &
     else
         "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" &
     fi
@@ -500,7 +576,7 @@ done
 
 printf '\n'
 show_plan
-printf '\n  UI       http://127.0.0.1:%s  (Vite HMR; API proxied to %s)\n' "$VITE_PORT" "$PORT"
+printf '\n  UI       http://127.0.0.1:%s/  (Vite HMR — open this; :%s is API-only, not your latest Vue)\n' "$VITE_PORT" "$PORT"
 printf '  login    %s / %s\n' "$USERNAME" "$PASSWORD"
 printf '  engine   slskd container %s on %s\n' "$container" "$SLSKD_PORT"
 printf '\n  Rust changes rebuild and restart the daemon; Ctrl-C stops everything.\n\n'

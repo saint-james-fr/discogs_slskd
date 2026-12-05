@@ -11,15 +11,26 @@ const queryString = (routeQuery: LocationQuery, key: string): string | undefined
   return text ?? undefined;
 };
 
-const MAINTENANCE_LANES = ["names", "missing", "untracked", "extra", "dupes", "plan"] as const;
+const MAINTENANCE_LANES = [
+  "names",
+  "broken",
+  "missing",
+  "untracked",
+  "orphans",
+  "extra",
+  "dupes",
+  "plan",
+] as const;
 export type MaintenanceLane = (typeof MAINTENANCE_LANES)[number];
 
 export type MaintenanceTabItem = Omit<TabItem, "key"> & { readonly key: MaintenanceLane };
 
 const LANE_LABELS: Record<MaintenanceLane, string> = {
   names: "Names & tags",
+  broken: "Broken files",
   missing: "Rescue missing",
   untracked: "Untracked",
+  orphans: "Orphan folders",
   extra: "Extra in folder",
   dupes: "Duplicates",
   plan: "Bulk plan",
@@ -53,10 +64,10 @@ export const maintenanceTabItems = (
     label: LANE_LABELS[key],
     to: { name: "library-maintenance", query: queryForMaintenanceLane(key, release) },
     count: counts[key],
-    disabled: key === "plan" ? counts.plan === 0 : counts[key] === 0,
+    disabled: false,
   }));
 
 export const defaultMaintenanceLane = (tabs: readonly MaintenanceTabItem[]): MaintenanceLane => {
-  const first = tabs.find((tab) => !tab.disabled);
+  const first = tabs.find((tab) => tab.count > 0);
   return first?.key ?? "names";
 };

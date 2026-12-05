@@ -49,3 +49,13 @@ pub(super) async fn save_report_copy(
 ) -> Result<String, CommandError> {
     dss_api::report::save_report_copy(&api, id, format, destination).await
 }
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn read_library_report(
+    api: State<'_, Api>,
+    id: String,
+    format: String,
+) -> Result<String, CommandError> {
+    dss_api::report::read_library_report(&api, id, format).await
+}

@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch, watchEffect } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import { isListName, rememberListQuery } from "@/app/list-memory";
 import { releaseKeys } from "@/app/queries";
 import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
-import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
-import UiSummaryStrip, { type SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import type { SummaryCell } from "@/shared/ui/summary-cell";
+
 import { sortOptionsForFields } from "@/shared/release-sort";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
@@ -37,13 +39,22 @@ import {
   sortParam,
   STATUSES,
 } from "./library-url";
-import { rowAction, rowMeta, rowState } from "./row-text";
+import { queueOptimistically, rollBackRow } from "./optimistic-download";
+import { rowAction, rowState } from "./row-text";
 import SearchSplit from "./SearchSplit.vue";
+import TrackProgressBar from "./TrackProgressBar.vue";
 
 const props = defineProps<{
   /** The scope this page is. Each is its own destination, never a filter on one list: `library` is the Collection. */
   fixedScope: ScopeDto;
 }>();
+
+/**
+ * The library's five tracks: pick, art, record, state, action. The page owns them; the shared row only supplies the
+ * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
+ */
+const ROW_GRID =
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_auto]";
 
 const route = useRoute();
 const router = useRouter();
@@ -297,6 +308,14 @@ const summary = computed((): SummaryCell[] => {
   return cells;
 });
 
+/** The same answer as the old strip, in the page header: one line, no card, no second place to look. */
+const summaryLine = computed(() => {
+  const cells = summary.value;
+  return cells.length === 0
+    ? ""
+    : cells.map((cell) => `${cell.value.toLocaleString()} ${cell.label.toLowerCase()}`).join(" · ");
+});
+
 const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntSelected(ids) });
 const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
 const huntAllArmed = ref(false);
@@ -379,32 +398,49 @@ const huntResult = computed(() => {
 });
 
 /** The row's one action, sent as the command for its status. */
+const client = useQueryClient();
 const acting = ref<number | null>(null);
+const downloadError = ref<string | null>(null);
+
+// A refusal belongs to the list it happened on, not to the filters the user opens next.
+watch(filters, () => {
+  downloadError.value = null;
+});
 
 const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
 const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
 
 const act = (release: Row) => {
-  acting.value = release.id;
-  const done = { onSettled: () => (acting.value = null) };
   switch (release.status) {
     case "not_hunted":
-      huntOne.mutate(release.id, done);
+      acting.value = release.id;
+      huntOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
-    case "candidates_found":
-      downloadOne.mutate(release.id, done);
+    case "candidates_found": {
+      downloadError.value = null;
+      // The row turns Downloading in this frame: the command commits that same state before it answers.
+      const snapshot = queueOptimistically(client, release.id);
+      downloadOne.mutate(release.id, {
+        onError: (error) => {
+          // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+          rollBackRow(client, snapshot, release.id);
+          void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+          downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
+        },
+      });
       break;
+    }
     // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
-      unskipOne.mutate(release.id, done);
+      acting.value = release.id;
+      unskipOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
     // A row with no action is not clickable; nothing to send.
     case "hunting":
     case "complete":
     case "no_tracks":
     case "transferring":
-      acting.value = null;
       break;
     default: {
       const unhandled: never = release.status;
@@ -412,6 +448,10 @@ const act = (release: Row) => {
     }
   }
 };
+
+/** Hunt and Download are the row's verb; Unskip stays quiet. */
+const actionVariant = (release: Row) =>
+  release.status === "not_hunted" || release.status === "candidates_found" ? "primary" : "default";
 
 const title = computed(() => {
   switch (props.fixedScope) {
@@ -428,9 +468,8 @@ const title = computed(() => {
   }
 });
 
-const libraryIsEmpty = computed(
-  () => page.value?.total === 0 && !isFiltered({ ...filters.value, scope: null }),
-);
+const filtersActive = computed(() => isFiltered({ ...filters.value, scope: null }));
+const libraryIsEmpty = computed(() => page.value?.total === 0 && !filtersActive.value);
 const emptyTitle = computed(() => {
   switch (props.fixedScope) {
     case "collection":
@@ -463,15 +502,21 @@ const emptyBody = computed(() => {
 
 <template>
   <section
-    class="library"
+    class="library grid gap-lg"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
     :aria-labelledby="`${title.toLowerCase()}-title`"
     :aria-busy="releases.isPending.value || releases.isPlaceholderData.value"
   >
-    <UiPageHeader :title="title" :title-id="`${title.toLowerCase()}-title`"> </UiPageHeader>
+    <UiPageHeader
+      eyebrow="Library"
+      :title="title"
+      :title-id="`${title.toLowerCase()}-title`"
+      :description="libraryIsEmpty ? undefined : summaryLine"
+    />
 
-    <!-- One-row answer to "where am I" before any control: the reference app's summary strip. -->
-    <UiSummaryStrip v-if="page && !libraryIsEmpty" :cells="summary" />
-
+    <p v-if="downloadError" class="text-callout text-bad" role="alert">{{ downloadError }}</p>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
       v-else-if="releases.isError.value"
@@ -489,8 +534,11 @@ const emptyBody = computed(() => {
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
       <UiTabRow :tabs="libraryTabItems" :current="currentTab" label="Library" />
-      <div v-if="currentTab === 'not_hunted' && neverHuntedCount > 0" class="hunt-all">
-        <span class="small muted"
+      <div
+        v-if="currentTab === 'not_hunted' && neverHuntedCount > 0"
+        class="hunt-all flex flex-wrap items-center gap-sm"
+      >
+        <span class="text-callout text-fg-2"
           >These releases have never been hunted. Hunting all of them starts
           {{ neverHuntedCount }} searches.</span
         >
@@ -512,19 +560,44 @@ const emptyBody = computed(() => {
       <p v-else-if="huntMatching.isSuccess.value" role="status">
         Started {{ huntMatching.data.value ?? 0 }} hunts.
       </p>
-
       <UiFilterRow label="Collection filters">
         <SearchSplit
           v-model:letter="letter"
           v-model:text="text"
-          class="search"
+          class="flex-[1_1_220px]"
           letter-label="First letter"
           :letter-options="letterOptions"
         />
-        <UiSelect v-model="genre" label="Genre" hide-label size="sm" :options="genreOptions" />
-        <UiSelect v-model="style" label="Style" hide-label size="sm" :options="styleOptions" />
-        <UiSelect v-model="decade" label="Decade" hide-label size="sm" :options="decadeOptions" />
-        <UiButton v-if="isFiltered(filters) && page.total > 0" size="sm" @click="clearFilters"
+        <UiSelect
+          v-model="genre"
+          label="Genre"
+          hide-label
+          size="sm"
+          :options="genreOptions"
+          :active="genre !== ''"
+        />
+        <UiSelect
+          v-model="style"
+          label="Style"
+          hide-label
+          size="sm"
+          :options="styleOptions"
+          :active="style !== ''"
+        />
+        <UiSelect
+          v-model="decade"
+          label="Decade"
+          hide-label
+          size="sm"
+          :options="decadeOptions"
+          :active="decade !== ''"
+        />
+        <UiButton
+          v-if="page.total > 0"
+          size="sm"
+          :disabled="!filtersActive"
+          class="max-shell:disabled:hidden"
+          @click="clearFilters"
           >Clear filters</UiButton
         >
       </UiFilterRow>
@@ -546,16 +619,13 @@ const emptyBody = computed(() => {
         title="No releases match"
         body="Nothing in the library fits every filter."
       >
-        <UiButton @click="clearFilters">Clear filters</UiButton>
+        <UiButton :disabled="!filtersActive" @click="clearFilters">Clear filters</UiButton>
       </UiEmptyState>
       <template v-else>
-        <!-- The bulk bar: what the selection means and the one verb it can start. Selection is the row checkboxes. -->
-        <div v-if="selected.size > 0" class="bulk" role="group" aria-label="Selection">
-          <UiButton variant="plain" size="sm" @click="clearSelection"
-            >Clear {{ selected.size }} selected</UiButton
-          >
-          <span class="bulk-count">{{ selectedHuntable.length }} to hunt</span>
-          <span class="spacer" />
+        <UiSelectionBar :count="selected.size" @clear="clearSelection">
+          <span v-if="selectedHuntable.length !== selected.size" class="text-callout text-fg-2">
+            {{ selectedHuntable.length }} to hunt
+          </span>
           <UiButton
             variant="primary"
             size="sm"
@@ -565,12 +635,15 @@ const emptyBody = computed(() => {
             @click="startSelectedHunt"
             >Hunt selected</UiButton
           >
-        </div>
+        </UiSelectionBar>
         <p v-if="huntResult" role="status">{{ huntResult }}</p>
         <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
-        <div class="rows-head small muted">
-          <span class="pick">
+        <div
+          class="rows-head grid items-center border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"
+          :class="[ROW_GRID, density === 'compact' ? 'gap-sm' : 'gap-md']"
+        >
+          <span class="pick flex justify-center">
             <UiCheckbox
               :model-value="allOnPageSelected"
               label="Select every release on this page"
@@ -580,51 +653,54 @@ const emptyBody = computed(() => {
           </span>
           <span class="cover" aria-hidden="true" />
           <span class="rec" aria-hidden="true">Release</span>
-          <span class="state" aria-hidden="true">State</span>
-          <span class="act" aria-hidden="true" />
+          <span class="state max-shell:hidden" aria-hidden="true">State</span>
+          <span class="act max-shell:hidden" aria-hidden="true" />
         </div>
-        <ul class="rows" :data-density="density" :aria-labelledby="`${title.toLowerCase()}-title`">
+        <ul
+          class="rows m-0 grid list-none divide-y divide-line p-0"
+          :data-density="density"
+          :aria-labelledby="`${title.toLowerCase()}-title`"
+        >
           <li v-for="release in page.rows" :key="release.id">
-            <span class="pick">
-              <UiCheckbox
-                :model-value="isSelected(release.id)"
-                :label="`Select ${release.artist} — ${release.title}`"
-                hide-label
-                @update:model-value="(on) => toggle(release.id, on === true)"
-              />
-            </span>
-            <RouterLink class="row" :to="{ name: 'release', params: { id: release.id } }">
-              <UiCover :url="release.thumbUrl" :size="density === 'compact' ? 'sm' : 'md'" />
-              <span class="rec">
-                <span class="rec-title"
-                  ><strong>{{ release.artist }}</strong> — {{ release.title }}</span
+            <UiListRow
+              :to="{ name: 'release', params: { id: release.id } }"
+              :thumb-url="release.thumbUrl"
+              :artist="release.artist"
+              :title="release.title"
+              :state-headline="rowState(release).headline"
+              :state-tone="rowState(release).tone"
+              :action="rowAction(release)"
+              :action-variant="actionVariant(release)"
+              :action-disabled="acting === release.id"
+              :density="density"
+              reveal-action
+              :class="ROW_GRID"
+              @action="act(release)"
+            >
+              <template #pick>
+                <UiCheckbox
+                  :model-value="isSelected(release.id)"
+                  :label="`Select ${release.artist} — ${release.title}`"
+                  hide-label
+                  @update:model-value="(on) => toggle(release.id, on === true)"
+                />
+              </template>
+              <template #state>
+                <TrackProgressBar :release="release" />
+                <span
+                  v-if="rowState(release).detail"
+                  class="state-detail block truncate text-callout text-fg-3"
+                  >{{ rowState(release).detail }}</span
                 >
-                <span class="rec-meta">{{ rowMeta(release) }}</span>
-              </span>
-              <!-- The state is said once: a dot in its tone, the phrase, and the evidence line under it. -->
-              <span class="state">
-                <span class="state-line" :data-tone="rowState(release).tone">
-                  <span class="dot" aria-hidden="true" />
-                  {{ rowState(release).headline }}
-                </span>
-                <span v-if="rowState(release).detail" class="state-detail">{{
-                  rowState(release).detail
-                }}</span>
-              </span>
-              <span class="act">
-                <UiButton
-                  v-if="rowAction(release)"
-                  size="sm"
-                  :variant="release.status === 'candidates_found' ? 'primary' : 'default'"
-                  :disabled="acting === release.id"
-                  @click.prevent.stop="act(release)"
-                  >{{ rowAction(release) }}</UiButton
-                >
-              </span>
-            </RouterLink>
+              </template>
+            </UiListRow>
           </li>
         </ul>
-        <nav v-if="filters.page > 1 || range.total > PAGE_SIZE" class="pager" aria-label="Pages">
+        <nav
+          v-if="filters.page > 1 || range.total > PAGE_SIZE"
+          class="pager flex items-center justify-center gap-md"
+          aria-label="Pages"
+        >
           <UiButton size="sm" :disabled="filters.page <= 1" @click="goToPage(filters.page - 1)"
             >Previous</UiButton
           >
@@ -637,175 +713,3 @@ const emptyBody = computed(() => {
     </template>
   </section>
 </template>
-
-<style scoped>
-.library {
-  /* The art column's width, shared by the head and the rows so the two grids cannot drift. */
-  --cover-size: var(--size-row);
-
-  display: grid;
-  gap: var(--space-lg);
-}
-
-/* Compact shortens the rows and the art together: a 52px square in a 36px row would make the row 52px tall, which is
-   the density change undone by its own image. */
-.library:has(.rows[data-density="compact"]) {
-  --cover-size: var(--size-row-compact);
-}
-
-/* The search and the A–Z jump are one control taking the line's spare width, so the filters stay on the same row.
-   The cap is what left the line short of the container's right edge: the search grows until the chips end where the
-   order line ends. */
-.search {
-  flex: 1 1 220px;
-}
-
-.bulk {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel-2);
-}
-
-.bulk-count {
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-}
-
-.spacer {
-  flex: 1;
-}
-
-/* The row keeps today's grammar — cover, the record on two lines, the state, one action — with a checkbox in front. */
-.rows-head,
-.row {
-  display: grid;
-
-  /* One variable for the art column and the art itself: density changes both or neither, which is the difference
-     between "less tall" and "a different list". */
-  grid-template-columns: 2rem var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rows li {
-  display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
-  align-items: center;
-}
-
-.rows li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-
-.pick {
-  display: flex;
-  justify-content: center;
-}
-
-.row {
-  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
-  min-height: var(--size-row);
-  padding-block: var(--space-xs);
-  color: inherit;
-  text-decoration: none;
-}
-
-.row:hover {
-  background: var(--color-hover);
-}
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.rec-title,
-.rec-meta,
-.state-detail {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rec-meta,
-.state-detail {
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
-}
-
-.state {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-/* A dot in the state's tone and the phrase. The pill was saying the same thing a second time. */
-.state-line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-.dot {
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
-  border-radius: var(--radius-pill);
-  background-color: var(--color-fg-3);
-}
-
-.state-line[data-tone="accent"] .dot {
-  background-color: var(--color-accent);
-}
-
-.state-line[data-tone="ok"] .dot {
-  background-color: var(--color-ok);
-}
-
-.state-line[data-tone="warn"] .dot {
-  background-color: var(--color-warn);
-}
-
-.state-line[data-tone="bad"] .dot {
-  background-color: var(--color-bad);
-}
-
-.act {
-  display: flex;
-  justify-content: flex-end;
-  padding-inline-end: var(--space-xs);
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-}
-
-/* Row 4.5: the compact density shortens the row and drops the second line. The row grammar — cover, release, state,
-   action — is unchanged, which is the point: density is not a different list. The art goes through `--cover-size`,
-   already set on `.library`, so it shrinks with the row rather than overflowing into the next one. */
-.rows[data-density="compact"] .row {
-  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
-  min-height: var(--size-row-compact);
-  padding-block: 0;
-  gap: var(--space-sm);
-}
-
-.rows[data-density="compact"] .rec-meta {
-  display: none;
-}
-</style>

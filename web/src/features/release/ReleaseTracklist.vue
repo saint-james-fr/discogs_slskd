@@ -14,6 +14,8 @@ import { useQualityBands } from "@/app/queries";
 import QualityBadge from "@/shared/QualityBadge.vue";
 import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiMenuButton from "@/shared/ui/UiMenuButton.vue";
+import type { MenuItem } from "@/shared/ui/menu";
 import UiPill from "@/shared/ui/UiPill.vue";
 
 import { trackDetail, trackState } from "./candidate-text";
@@ -30,6 +32,9 @@ const emit = defineEmits<{
   download: [pick: TrackPickDto];
   takeAnyway: [picks: PickDto[]];
   openSources: [index: number, position: string];
+  deleteFromLibrary: [track: TrackRow];
+  removeTrack: [track: TrackRow];
+  manualSearch: [track: TrackRow];
 }>();
 
 const { bandFor } = useQualityBands();
@@ -123,6 +128,19 @@ const search = (position: string) => {
   });
 };
 
+const huntTrack = useMutation({
+  mutationFn: (position: string) => commands.huntTrack(view.release.id, position),
+});
+const huntingTrack = ref<string | null>(null);
+const huntUnwanted = (position: string) => {
+  huntingTrack.value = position;
+  huntTrack.mutate(position, {
+    onSettled: () => {
+      huntingTrack.value = null;
+    },
+  });
+};
+
 /** The line under the name: how long it is, and what the hunt or the retry ladder is doing. */
 const subtitle = (track: TrackRow) => {
   const parts: string[] = [];
@@ -143,6 +161,58 @@ const duration = (track: TrackRow) => {
   const minutes = Math.floor(track.durationSeconds / 60);
   const seconds = String(track.durationSeconds % 60).padStart(2, "0");
   return `${String(minutes)}:${seconds}`;
+};
+
+/** The row whose menu is open keeps its actions visible even while focus is in the teleported panel. */
+const openMenuFor = ref<string | null>(null);
+const menuOpened = (position: string, isOpen: boolean) => {
+  if (isOpen) {
+    openMenuFor.value = position;
+  } else if (openMenuFor.value === position) {
+    openMenuFor.value = null;
+  }
+};
+
+/** The row's secondary verbs: the file, the row, or a search this app cannot run automatically. */
+const rowMenu = (track: TrackRow): MenuItem[] => {
+  const items: MenuItem[] = [{ key: "manual-search", label: "Manual search", icon: "search" }];
+  if (track.filed) {
+    items.push({
+      key: "delete-library",
+      label: "Delete file from library",
+      icon: "trash",
+      danger: true,
+    });
+  }
+  const downloading = view.activeTransfers.some((transfer) => transfer.position === track.position);
+  const remove: MenuItem = {
+    key: "remove-track",
+    label: "Remove track",
+    icon: "x-circle",
+    danger: true,
+    disabled: downloading,
+  };
+  if (downloading) {
+    remove.hint = "Cancel the download first";
+  }
+  items.push(remove);
+  return items;
+};
+
+const chooseMenu = (track: TrackRow, key: string) => {
+  switch (key) {
+    case "manual-search":
+      emit("manualSearch", track);
+      break;
+    case "delete-library":
+      emit("deleteFromLibrary", track);
+      break;
+    case "remove-track":
+      emit("removeTrack", track);
+      break;
+    default:
+      break;
+  }
 };
 </script>
 
@@ -172,7 +242,11 @@ const duration = (track: TrackRow) => {
           <li
             v-for="(track, index) in view.tracks"
             :key="track.position"
-            :class="{ 'is-filed': track.filed, 'is-unwanted': !track.wanted }"
+            :class="{
+              'is-filed': track.filed,
+              'is-unwanted': !track.wanted,
+              'is-menu-open': openMenuFor === track.position,
+            }"
           >
             <span class="position muted">{{ track.position }}</span>
             <span class="title" :title="track.title">
@@ -213,7 +287,16 @@ const duration = (track: TrackRow) => {
             </span>
             <span class="row-actions">
               <UiButton
-                v-if="picks.has(track.position) && track.wanted && !track.filed"
+                v-if="!track.wanted"
+                size="sm"
+                icon="search"
+                :busy="huntingTrack === track.position"
+                @click="huntUnwanted(track.position)"
+              >
+                Hunt
+              </UiButton>
+              <UiButton
+                v-else-if="picks.has(track.position) && !track.filed"
                 size="sm"
                 icon="download"
                 :busy="downloadingTrack === track.position"
@@ -222,7 +305,7 @@ const duration = (track: TrackRow) => {
                 Download
               </UiButton>
               <UiButton
-                v-else-if="availability(track) === 'below-floor' && track.wanted && !track.filed"
+                v-else-if="availability(track) === 'below-floor' && !track.filed"
                 size="sm"
                 :busy="downloadingTrack === track.position"
                 @click="takeAnyway(track)"
@@ -233,18 +316,26 @@ const duration = (track: TrackRow) => {
                 v-else-if="canSearchNow(track)"
                 variant="plain"
                 size="sm"
+                class="max-shell:min-h-(--size-tap)"
                 icon="search"
                 :busy="searching === track.position"
                 @click="search(track.position)"
               >
                 Search now
               </UiButton>
+              <UiMenuButton
+                :label="`More actions for ${track.position} — ${track.title}`"
+                :items="rowMenu(track)"
+                @select="(key: string) => chooseMenu(track, key)"
+                @open="(isOpen: boolean) => menuOpened(track.position, isOpen)"
+              />
             </span>
           </li>
         </ul>
       </div>
     </template>
     <p v-if="searchNow.error.value" role="alert">{{ errorMessage(searchNow.error.value) }}</p>
+    <p v-if="huntTrack.error.value" role="alert">{{ errorMessage(huntTrack.error.value) }}</p>
   </section>
 </template>
 
@@ -265,6 +356,7 @@ const duration = (track: TrackRow) => {
 .tracklist {
   display: grid;
   gap: var(--space-md);
+  container-type: inline-size;
 }
 
 h2 {
@@ -277,7 +369,7 @@ h2 {
 .tracklist-head,
 .rows li {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) 8rem 10rem 8rem;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 8rem 10rem 11rem;
   align-items: center;
   gap: var(--space-md);
 }
@@ -402,8 +494,27 @@ h2 {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  padding-inline-end: var(--space-xs);
+  gap: var(--space-xs);
+  padding-inline-end: var(--space-md);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+/* The button stays in the tab order; focusing it reveals the cell it lives in. */
+.rows li:hover .row-actions,
+.rows li:focus-within .row-actions,
+.rows li.is-menu-open .row-actions {
+  opacity: 1;
+}
+
+/* Touch has no hover, so the row's verbs (including the … menu) stay on screen. */
+@media (width < 56.25rem) {
+  .row-actions {
+    opacity: 1;
+  }
 }
 
 /* The rows scroll inside their wrapper; the heading above them stays where the page put it. */
@@ -411,11 +522,63 @@ h2 {
   overflow-x: auto;
 }
 
-/* A half-screen window cannot show six columns; the table scrolls rather than crushing them. */
-@media (width <= 1100px) {
+/* The six-column table scrolls inside the room the page gives it rather than crushing the columns. */
+@container (width < 44rem) {
   .tracklist-head,
   .rows li {
     min-width: 44rem;
+  }
+}
+
+/* Phone widths: the table becomes two lines per track — name and state, then quality and the row's action — instead of
+   scrolling a six-column table sideways. The header labels only name columns, so they go. */
+@media (width < 56.25rem) {
+  .tracklist-head {
+    display: none;
+  }
+
+  .tracklist-scroll {
+    overflow-x: visible;
+  }
+
+  .rows li {
+    grid-template-areas:
+      "position title state"
+      "position quality actions";
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--size-tap);
+    gap: var(--space-2xs) var(--space-sm);
+    padding-block: var(--space-sm);
+  }
+
+  .position {
+    grid-area: position;
+    align-self: start;
+  }
+
+  .title {
+    grid-area: title;
+    align-self: end;
+  }
+
+  .quality {
+    grid-area: quality;
+    align-self: start;
+  }
+
+  .state {
+    grid-area: state;
+    place-self: end end;
+  }
+
+  /* Touch has no hover: the row's verb is always on screen, not waiting for a pointer. */
+  .row-actions {
+    grid-area: actions;
+    align-self: start;
+    padding-inline-end: 0;
+    opacity: 1;
   }
 }
 </style>

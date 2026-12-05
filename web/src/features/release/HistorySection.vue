@@ -22,19 +22,27 @@ const when = (at: number | null) =>
         minute: "2-digit",
       });
 
-/** The card is the recent past; the button opens the whole record, newest first. */
-const open = ref(false);
-const latest = computed(() => [...timeline].reverse().slice(0, 4));
-const rows = computed(() => (open.value ? [...timeline].reverse() : latest.value));
-const rest = computed(() => Math.max(0, timeline.length - latest.value.length));
+/** The card is the recent past; the API already sends newest-first. */
+const PREVIEW = 4;
+const STEP = 10;
+const visible = ref(PREVIEW);
+const rows = computed(() => timeline.slice(0, visible.value));
+const rest = computed(() => Math.max(0, timeline.length - rows.value.length));
+
+const showMore = () => {
+  visible.value = Math.min(visible.value + STEP, timeline.length);
+};
 </script>
 
 <template>
   <article class="activity" aria-labelledby="activity-title">
     <header class="head">
       <h2 id="activity-title">Activity</h2>
-      <UiButton v-if="rest > 0 || open" variant="plain" size="sm" @click="open = !open">
-        {{ open ? "Show less" : `Show all ${String(timeline.length)}` }}
+      <UiButton v-if="rest > 0" variant="plain" size="sm" @click="showMore">
+        Show {{ Math.min(STEP, rest) }} more
+      </UiButton>
+      <UiButton v-else-if="timeline.length > PREVIEW" variant="plain" size="sm" @click="visible = PREVIEW">
+        Show less
       </UiButton>
     </header>
 

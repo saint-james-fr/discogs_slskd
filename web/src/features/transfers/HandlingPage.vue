@@ -5,8 +5,8 @@ import { computed } from "vue";
 import { releaseKeys } from "@/app/queries";
 import { commands } from "@/shared/ipc";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiReleaseRow from "@/shared/ui/UiReleaseRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 import { HANDLING_EMPTY, handlingLine } from "./handling-text";
@@ -28,11 +28,23 @@ const retryOne = useMutation({
     void client.invalidateQueries({ queryKey: releaseKeys.lists() });
   },
 });
+
+/** The row grammar is shared; only these three tracks belong to Handling. */
+const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
-  <section class="handling" aria-labelledby="handling-title" :aria-busy="handling.isPending.value">
-    <UiPageHeader title="Handling" title-id="handling-title">
+  <section
+    class="handling grid gap-lg"
+    aria-labelledby="handling-title"
+    :aria-busy="handling.isPending.value"
+  >
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Handling"
+      title-id="handling-title"
+      description="Failures the app is still retrying on its own. Stop the wait here, or open the release."
+    >
       <template v-if="rows.length > 0" #status>
         {{ rows.length }} {{ rows.length === 1 ? "track" : "tracks" }} retrying
       </template>
@@ -51,15 +63,17 @@ const retryOne = useMutation({
       title="Nothing to retry"
       :body="HANDLING_EMPTY"
     />
-    <ul v-else class="list">
+    <ul v-else class="list m-0 grid list-none divide-y divide-line p-0">
       <li v-for="row in rows" :key="`${String(row.release)}-${row.track}`">
-        <UiReleaseRow
+        <UiListRow
           :to="{ name: 'release', params: { id: row.release } }"
           :thumb-url="row.thumbUrl"
           :artist="row.artist"
           :title="row.title"
           :meta="`${row.track} · ${handlingLine(row)}`"
           action="Try now"
+          reveal-action
+          :class="rowGrid"
           @action="retryOne.mutate(row.release)"
         />
       </li>
@@ -67,30 +81,3 @@ const retryOne = useMutation({
     <p v-if="retryOne.error.value" role="alert">The retry could not be started.</p>
   </section>
 </template>
-
-<style scoped>
-.handling {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-md);
-  min-height: var(--size-row);
-  padding-block: var(--space-xs);
-}
-
-.list li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-</style>

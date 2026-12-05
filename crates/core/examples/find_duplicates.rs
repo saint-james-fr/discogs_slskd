@@ -85,14 +85,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "same library key"
         };
         report(&format!("{}  ({how})", group.title));
-        for (position, file) in group.files.iter().enumerate() {
-            let Some(track) = tracks.iter().find(|track| track.file == *file) else {
-                continue;
-            };
+        for (position, copy) in group.copies.iter().enumerate() {
             let keep = if position == 0 { "keep  " } else { "extra " };
             report(&format!(
                 "  {keep}{}",
-                track.path.file_name().unwrap_or_default().to_string_lossy()
+                copy.path.file_name().unwrap_or_default().to_string_lossy()
             ));
         }
         report("");

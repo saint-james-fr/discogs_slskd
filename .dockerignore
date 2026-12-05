@@ -7,3 +7,7 @@ src-tauri/gen
 src-tauri/target
 .git
 .gitignore
+.env
+.dev/
+data/
+*.db

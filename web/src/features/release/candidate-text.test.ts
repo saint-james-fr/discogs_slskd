@@ -10,10 +10,12 @@ const track = (overrides: Partial<TrackRow> = {}): TrackRow => ({
   durationSeconds: null,
   wanted: true,
   filed: false,
+  filedPath: null,
   huntMisses: null,
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
+  planAvailability: null,
   ...overrides,
 });
 
@@ -22,6 +24,7 @@ const requesting = (peer: string): ActiveTransferDto => ({
   peer,
   state: { kind: "requested" },
   bytesPerSecond: null,
+  expectedSize: null,
 });
 
 it("names the transfer that is moving before an old retry state", () => {
@@ -37,6 +40,7 @@ it("names the transfer that is moving before an old retry state", () => {
     peer: "rblammo",
     state: { kind: "in_progress", bytes: 1_000 },
     bytesPerSecond: 1_000,
+    expectedSize: 30_000_000,
   };
   expect(trackState(exhausted, "pick", [downloading])).toEqual({
     label: "Downloading",

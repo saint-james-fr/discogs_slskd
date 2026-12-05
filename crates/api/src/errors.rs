@@ -56,6 +56,7 @@ impl From<SettingsError> for CommandError {
             | SettingsError::DiscogsMissing
             | SettingsError::SoulseekMissing
             | SettingsError::UsernameRequired
+            | SettingsError::DevLiveAccount
             | SettingsError::PasswordRequired
             | SettingsError::AccountSwapNeedsConfirm { .. }
             | SettingsError::EngineUrlInvalid

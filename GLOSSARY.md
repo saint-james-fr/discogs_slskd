@@ -145,16 +145,23 @@ The root folder tree where filed releases live. Often a network share; paths are
 _Avoid_: Music folder (too vague), drive.
 
 **Maintenance**:
-The library surface that runs **one scan** for row-level fixes (names, tags, rescue, untracked) and a **bulk plan** (retag + dedupe deletes), saves a **maintenance** report, and applies bulk changes from that report only.
+The library surface that runs **one scan** for row-level fixes (names, tags, broken paths, rescue, untracked, orphans, extras, duplicates) and a **bulk plan** (retag + dedupe deletes), saves a **maintenance** report, and applies bulk changes from that report only. The page **hydrates** from the latest saved report on load; a new scan replaces the session when it completes, and cancel keeps the prior session.
 _Avoid_: Health (retired nav label), cleanup (legacy report kind), enrich (retired command).
+
+**Maintenance lane**:
+One tab in the Maintenance hub for a class of finding — e.g. **names** (title/tag mismatches), **broken** (missing or unreadable filed paths), **missing** (rescue files for wanted tracks), **untracked**, **orphans** (album folders with audio but no filed track), **extra** (folder holds far more than the index), **dupes** (keeper/drop per group, not bulk apply), **plan** (review toggles then apply from JSON).
 
 **Maintenance report**:
 The paired markdown + JSON written when a maintenance scan completes (`maintenance-*` under the data reports folder). Apply is authorized only by paths listed in the JSON.
 _Avoid_: Health report, cleanup report.
 
 **Row fix**:
-A single maintenance action on one file or track (rename, write tags, file into a missing track, delete untracked).
+A single maintenance action on one file or track (rename, write tags, file into a missing track, delete untracked, clear stale filed reference, drop a duplicate copy after picking a keeper).
 _Avoid_: Patch, heal.
+
+**Clear stale filed reference**:
+When the store still says **filed** but the path is missing or unusable on disk — `decide` returns the track to **missing** so hunt or rescue can continue.
+_Avoid_: Manual SQL, unticking wanted.
 
 **Bulk plan**:
 Tag retags and duplicate-copy deletions derived from the same scan as the row findings — applied together, never by re-scanning ad hoc.

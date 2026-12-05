@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { signOut } from "@/app/auth";
@@ -9,15 +9,17 @@ import { inShell } from "@/shared/ipc/transport";
 import ConnectionsPanel from "@/shared/settings/ConnectionsPanel.vue";
 import DangerZone from "@/shared/settings/DangerZone.vue";
 import DiagnosticsSection from "@/shared/settings/DiagnosticsSection.vue";
-import JobsSection from "@/shared/settings/JobsSection.vue";
 import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
 import FoldersSection from "@/shared/settings/FoldersSection.vue";
 import HuntingSection from "@/shared/settings/HuntingSection.vue";
+import JobsSection from "@/shared/settings/JobsSection.vue";
 import LibraryToolsSection from "@/shared/settings/LibraryToolsSection.vue";
+import ProfileSection from "@/shared/settings/ProfileSection.vue";
 import QualitySection from "@/shared/settings/QualitySection.vue";
 import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import { useScrollEdges } from "@/shared/ui/scroll-edges";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 const route = useRoute();
@@ -35,8 +37,11 @@ const SECTIONS = [
   { key: "hunting", label: "Hunting rules" },
   { key: "quality", label: "Quality" },
   { key: "folders", label: "Folders" },
-  { key: "tools", label: "Library tools" },
+  { key: "tools", label: "Scan reports" },
 ] as const;
+
+/** Daemon browser only — desktop has no login account. */
+const PROFILE = { key: "profile", label: "Profile" } as const;
 
 const ADVANCED = [
   { key: "jobs", label: "Jobs" },
@@ -44,14 +49,18 @@ const ADVANCED = [
   { key: "danger", label: "Danger zone" },
 ] as const;
 
-type SectionKey = (typeof SECTIONS)[number]["key"] | (typeof ADVANCED)[number]["key"];
+type SectionKey =
+  (typeof SECTIONS)[number]["key"] | (typeof PROFILE)["key"] | (typeof ADVANCED)[number]["key"];
 
 const isSection = (value: unknown): value is SectionKey =>
-  typeof value === "string" && [...SECTIONS, ...ADVANCED].some((section) => section.key === value);
+  typeof value === "string" && [...SECTIONS, PROFILE, ...ADVANCED].some((section) => section.key === value);
 
 /** Which section is open. In the address, so a link to "the hunting rules" or to Diagnostics is a real link. */
 const open = computed((): SectionKey => {
   const named = route.query.section;
+  if (named === "profile" && inShell()) {
+    return "connections";
+  }
   return isSection(named) ? named : "connections";
 });
 
@@ -63,11 +72,40 @@ const show = (key: SectionKey) => {
 const onSignOut = () => {
   void signOut();
 };
+
+/**
+ * The section subnav is a horizontal strip on a phone; a deep link to a section near its end must bring that section
+ * into view, and the strip fades the edge that continues rather than cutting a chip mid-word.
+ */
+const subnav = ref<HTMLElement | null>(null);
+const { start: subnavStart, end: subnavEnd, update: updateSubnav } = useScrollEdges(subnav);
+
+watch(
+  open,
+  async () => {
+    await nextTick();
+    const strip = subnav.value;
+    const active = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !active) {
+      return;
+    }
+    const offset =
+      active.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    strip.scrollLeft = offset - (strip.clientWidth - active.clientWidth) / 2;
+    updateSubnav();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <section class="settings-page" aria-labelledby="settings-title" :aria-busy="settings.isPending.value">
-    <UiPageHeader title="Settings" title-id="settings-title" />
+    <UiPageHeader
+      eyebrow="App"
+      title="Settings"
+      title-id="settings-title"
+      description="Connections, library, automation and recovery."
+    />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
     <UiEmptyState
       v-else-if="!view"
@@ -77,7 +115,14 @@ const onSignOut = () => {
       body="The app's store did not answer."
     />
     <div v-else class="layout">
-      <nav class="subnav" aria-label="Settings sections">
+      <nav
+        ref="subnav"
+        class="subnav"
+        aria-label="Settings sections"
+        :data-scroll-start="subnavStart ? '' : undefined"
+        :data-scroll-end="subnavEnd ? '' : undefined"
+        @scroll.passive="updateSubnav"
+      >
         <button
           v-for="section in SECTIONS"
           :key="section.key"
@@ -87,6 +132,15 @@ const onSignOut = () => {
           @click="show(section.key)"
         >
           {{ section.label }}
+        </button>
+        <button
+          v-if="!inShell()"
+          type="button"
+          class="subnav-item"
+          :aria-current="open === PROFILE.key ? 'page' : undefined"
+          @click="show(PROFILE.key)"
+        >
+          {{ PROFILE.label }}
         </button>
         <p class="subnav-divider">Advanced</p>
         <button
@@ -115,6 +169,7 @@ const onSignOut = () => {
         <FoldersSection v-else-if="open === 'folders'" :saved="view.folders" />
 
         <LibraryToolsSection v-else-if="open === 'tools'" />
+        <ProfileSection v-else-if="open === 'profile' && !inShell()" />
         <JobsSection v-else-if="open === 'jobs'" />
         <DiagnosticsSection v-else-if="open === 'diagnostics'" />
         <DangerZone v-else-if="open === 'danger'" />
@@ -131,7 +186,7 @@ const onSignOut = () => {
 
 .layout {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 44rem);
+  grid-template-columns: 12rem minmax(0, 48rem);
   align-items: start;
   gap: var(--space-2xl);
 }
@@ -182,5 +237,39 @@ const onSignOut = () => {
   display: grid;
   gap: var(--space-2xl);
   min-width: 0;
+}
+
+/* Narrow: the section subnav becomes a scrolling row above the panel, so the panel keeps the full width. */
+@media (width < 56.25rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+
+  .subnav {
+    position: static;
+    display: flex;
+    gap: var(--space-2xs);
+    overflow-x: auto;
+    padding-block-end: var(--space-2xs);
+    border-block-end: var(--border-hairline) solid var(--color-line);
+    scrollbar-width: none;
+  }
+
+  .subnav-item {
+    flex: 0 0 auto;
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
+    white-space: nowrap;
+  }
+
+  .subnav-divider {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    margin: 0;
+    padding: 0 var(--space-sm);
+    border: 0;
+  }
 }
 </style>

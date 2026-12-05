@@ -58,6 +58,36 @@ pub(super) async fn remove_release(
     dss_api::release::remove_release(&api, release_id).await
 }
 
+/// Replace on-disk cover art with the Discogs image for this release's library folder.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn apply_discogs_cover_art(
+    api: State<'_, Api>,
+    release_id: u32,
+) -> Result<dss_api::release::CoverArtOutcomeDto, CommandError> {
+    dss_api::release::apply_discogs_cover_art(&api, release_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn scan_release_artwork(
+    api: State<'_, Api>,
+    release_id: u32,
+) -> Result<dss_api::release::ScanReleaseArtworkDto, CommandError> {
+    dss_api::release::scan_release_artwork(&api, release_id).await
+}
+
+/// Replace every filed file's embedded art (and `cover.jpg` when needed) with one scanned on-disk variant.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn apply_on_disk_artwork_variant(
+    api: State<'_, Api>,
+    release_id: u32,
+    fingerprint: String,
+) -> Result<dss_api::release::CoverArtOutcomeDto, CommandError> {
+    dss_api::release::apply_on_disk_artwork_variant(&api, release_id, fingerprint).await
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -101,6 +131,29 @@ pub(super) async fn search_track_now(
     position: String,
 ) -> Result<(), CommandError> {
     dss_api::release::search_track_now(&api, release_id, position).await
+}
+
+/// Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn set_track_wanted(
+    api: State<'_, Api>,
+    release_id: u32,
+    position: String,
+    wanted: bool,
+) -> Result<(), CommandError> {
+    dss_api::release::set_track_wanted(&api, release_id, position, wanted).await
+}
+
+/// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn hunt_track(
+    api: State<'_, Api>,
+    release_id: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    dss_api::release::hunt_track(&api, release_id, position).await
 }
 
 /// Cancel the release's running downloads (story 6.2): the tracks go back to missing, and slskd stops them.

@@ -8,11 +8,12 @@ alwaysApply: true
 Agents run against **isolated data**, not the installed app:
 
 ```bash
-just scratch                              # fakes + scratch store (preferred for exploration)
+just dev-web --scratch-db --scratch-library   # isolated browser dev (agents)
+just dev-web                                # .dev sandbox (humans)
 just dev-desktop --scratch-db --scratch-library
 just dev-web --scratch-db --scratch-library
 ```
 
-Plain `just dev-desktop` / `just dev-web` use **`.dev/`** (seeded once from the machine, not the live install). Use **`--real-db`**, **`--real-library`**, or paths under live Application Support **only when the user explicitly asks**.
+Plain `just dev-desktop` / `just dev-web` use **`.dev/`** (seeded once from the machine, not the live install). The `--real-db` / `--real-library` flags were removed: there is no dev flag that points at the live store or the real library. Paths under live Application Support are used by the installed desktop app and the server, never by a dev run.
 
-Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. `beforeShellExecution` enforces this; use `just scratch` instead.
+Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. Use `just dev-web --scratch-db --scratch-library` (or audit harness) instead.

@@ -101,6 +101,7 @@ impl App {
                         release: *release,
                         changed: true,
                         enqueued: false,
+                        library_disk: false,
                     });
                 }
                 Ok(Repaired {

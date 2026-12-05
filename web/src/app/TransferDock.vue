@@ -5,6 +5,8 @@ import { useRouter } from "vue-router";
 
 import { commands, type ListRequest } from "@/shared/ipc";
 
+import { releaseKeys } from "./queries";
+
 /**
  * The foot of the window: what is moving right now, everywhere in the app.
  *
@@ -34,7 +36,7 @@ const downloading: ListRequest = {
 };
 
 const page = useQuery({
-  queryKey: ["dock", "transferring"] as const,
+  queryKey: releaseKeys.list(downloading),
   queryFn: () => commands.listReleases(downloading),
 });
 
@@ -59,7 +61,10 @@ const open = () => {
    download starts or finishes. */
 .dock {
   position: fixed;
-  inset-inline: var(--size-rail) 0;
+  inset-inline: 0;
+
+  /* The rail's track belongs to the page column; the strip starts after it at desktop and spans the window at narrow. */
+  margin-inline-start: var(--size-rail);
   inset-block-end: 0;
   z-index: var(--z-dock);
   display: flex;
@@ -93,5 +98,14 @@ const open = () => {
 
 .go {
   color: var(--color-accent);
+}
+
+/* Narrow: full width, a finger-sized row, and clear of the home indicator. The selection bar stacks above this. */
+@media (width < 56.25rem) {
+  .dock {
+    margin-inline-start: 0;
+    min-height: var(--size-tap);
+    padding: var(--space-sm) var(--space-lg) calc(var(--space-sm) + env(safe-area-inset-bottom));
+  }
 }
 </style>

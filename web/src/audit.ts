@@ -8,7 +8,7 @@
  * Dev-only. It is a separate HTML entry (`audit.html`) that the bundler never includes in the app, because nothing in
  * `main.ts` imports it.
  *
- * Usage: http://127.0.0.1:5274/audit.html#/library, /settings, /release/7, /transfers, ...
+ * Usage: `cd web && yarn dev` → http://127.0.0.1:5273/audit.html#/library, /settings, /release/7, …
  */
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { createApp } from "vue";
@@ -19,10 +19,17 @@ import { bridgeNotices } from "@/app/notices";
 import { createQueryClient } from "@/app/queries";
 import { createAppRouter } from "@/app/router";
 import { onboarded, page, row } from "@/app/testing";
-import type { CandidateDto, ReleaseRow, ReleaseView, SettingsDto, TrackRow } from "@/shared/ipc";
+import type {
+  CandidateDto,
+  MaintenanceDto,
+  ReleaseRow,
+  ReleaseView,
+  SettingsDto,
+  TrackRow,
+} from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
+import { extraFixtures } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
-import "./shared/ui/base.css";
 
 /**
  * A collection with enough shape to judge a screen by: several artists and years, three statuses, a wantlist row, and
@@ -46,19 +53,34 @@ const artists = [
 const statuses = ["not_hunted", "hunting", "candidates_found", "transferring", "complete"] as const;
 
 const seededRows = (): ReleaseRow[] =>
-  artists.map(([artist, title, year], index) =>
-    row({
+  artists.map(([artist, title, year], index) => {
+    const status = statuses[index % statuses.length] ?? "not_hunted";
+    const wanted = 3 + (index % 9);
+    // Enough of each state that the bar has something to say at every status: done, ready, moving, left to find.
+    const filed = status === "complete" ? wanted : status === "not_hunted" ? 0 : 1;
+    const downloading = status === "transferring" ? Math.min(2, wanted - filed) : 0;
+    // One candidates row is all green, so the Hunt page's all-green tab and its Download verb are in the audit.
+    const candidatesAllGreen = status === "candidates_found" && index % 5 === 2;
+    const found =
+      status === "candidates_found"
+        ? Math.max(0, wanted - filed - (candidatesAllGreen ? 0 : 2))
+        : status === "hunting"
+          ? Math.max(0, wanted - filed - 3)
+          : 0;
+    const remaining = Math.max(0, wanted - filed - downloading - found);
+    return row({
       id: index + 1,
       artist: String(artist),
       title: String(title),
       year: Number(year),
       scope: index === 9 ? "wantlist" : index === 11 ? "other" : "collection",
-      status: statuses[index % statuses.length] ?? "not_hunted",
-      hunting: index % statuses.length === 1,
-      wanted: 3 + (index % 9),
-      filed: index % statuses.length === 4 ? 3 + (index % 9) : 0,
-    }),
-  );
+      status,
+      hunting: status === "hunting" || status === "candidates_found",
+      wanted,
+      filed,
+      progress: { filed, found, downloading, remaining, unwanted: 2 },
+    });
+  });
 
 /**
  * The list as the app answers it: the same rows filtered by the scope the request asks for, so a page fixed to the
@@ -81,10 +103,12 @@ const track = (position: string, title: string, overrides: Partial<TrackRow> = {
   durationSeconds: 200,
   wanted: true,
   filed: false,
+  filedPath: null,
   huntMisses: null,
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
+  planAvailability: null,
   ...overrides,
 });
 
@@ -298,6 +322,7 @@ const releaseView = (id: number): ReleaseView => {
       hunting: true,
       wanted: 19,
       filed: 2,
+      progress: { filed: 2, found: 15, downloading: 1, remaining: 1, unwanted: 1 },
     }),
     genres: ["Electronic", "House"],
     styles: ["Deep House", "Techno"],
@@ -321,8 +346,10 @@ const releaseView = (id: number): ReleaseView => {
         peer: "vinyl-keeper",
         state: { kind: "in_progress", bytes: 12_000_000 },
         bytesPerSecond: 2_400_000,
+        expectedSize: 31_000_000,
       },
     ],
+    primary: { kind: "download", label: `Download ${String(picks.length)}` },
     timeline: [
       { kind: "entry", at: 1_700_000_000_000, what: "hunt_started", line: "hunting" },
       {
@@ -352,8 +379,147 @@ let auditSettings: SettingsDto = {
   preferences: { ...onboarded.preferences, qualityFloor: "flac" },
 };
 
+/** The Auto page autosaves, so the audit has to remember the window it was given, not replay a fixed one. */
+let auditAutoSchedule = { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] };
+
+/**
+ * One complete maintenance scan, so the audit can judge every lane — the shared row's compact variant, its pick slot,
+ * and the page-owned column grids — without a daemon or a real library.
+ */
+const maintenanceView: MaintenanceDto = {
+  health: {
+    summary: {
+      filed: 40,
+      agree: 34,
+      nameWrong: 2,
+      titleWrong: 1,
+      tagWrong: 1,
+      noTitleTag: 0,
+      disagree: 0,
+      missingFile: 1,
+      unreadable: 1,
+    },
+    rows: [
+      {
+        release: 1,
+        artist: "Broadcast",
+        album: "Tender Buttons",
+        position: "A1",
+        stored: "Paper Girl",
+        tagTitle: "Paper Girl",
+        tagTrack: "A1",
+        file: "01 Paper Girl.flac",
+        path: "/music/library/Broadcast/Tender Buttons/01 Paper Girl.flac",
+        class: "name_wrong",
+      },
+      {
+        release: 1,
+        artist: "Broadcast",
+        album: "Tender Buttons",
+        position: "A2",
+        stored: "Black Cat",
+        tagTitle: "Black Cat (Reprise)",
+        tagTrack: "A2",
+        file: "02 Black Cat.flac",
+        path: "/music/library/Broadcast/Tender Buttons/02 Black Cat.flac",
+        class: "tag_wrong",
+      },
+      {
+        release: 2,
+        artist: "Stereolab",
+        album: "Dots and Loops",
+        position: "B1",
+        stored: "Rainbo Conversation",
+        tagTitle: "Rainbo Conversation",
+        tagTrack: "B1",
+        file: "07 Rainbo Conversation.flac",
+        path: "/music/library/Stereolab/Dots and Loops/07 Rainbo Conversation.flac",
+        class: "title_wrong",
+      },
+      {
+        release: 2,
+        artist: "Stereolab",
+        album: "Dots and Loops",
+        position: "B2",
+        stored: "Refractions in the Plastic Pulse",
+        tagTitle: null,
+        tagTrack: null,
+        file: "08 Refractions in the Plastic Pulse.flac",
+        path: "/music/library/Stereolab/Dots and Loops/08 Refractions in the Plastic Pulse.flac",
+        class: "missing_file",
+      },
+      {
+        release: 3,
+        artist: "Burial",
+        album: "Untrue",
+        position: "A1",
+        stored: "Archangel",
+        tagTitle: "Archangel",
+        tagTrack: "A1",
+        file: "01 Archangel.flac",
+        path: "/music/library/Burial/Untrue/01 Archangel.flac",
+        class: "unreadable",
+      },
+    ],
+    missingOnDisk: [
+      {
+        release: 3,
+        position: "A2",
+        title: "Near Dark",
+        path: "/music/library/Burial/Untrue/02 Near Dark.flac",
+      },
+    ],
+    untracked: [
+      {
+        release: 2,
+        folder: "/music/library/Stereolab/Dots and Loops",
+        path: "/music/library/Stereolab/Dots and Loops/09 Outtake.flac",
+      },
+    ],
+    extraCopies: [
+      {
+        release: 2,
+        folder: "/music/library/Stereolab/Dots and Loops",
+        indexed: 8,
+        onDisk: 10,
+        untracked: 2,
+        untrackedPaths: ["/music/library/Stereolab/Dots and Loops/09 Outtake.flac"],
+      },
+    ],
+    duplicates: [
+      {
+        release: 3,
+        title: "Etched Headplate",
+        copies: 2,
+        creditedVariant: false,
+        copyPaths: [
+          { position: "B1", path: "/music/library/Burial/Untrue/07 Etched Headplate.flac" },
+          { position: "B1", path: "/music/library/Burial/Untrue/07 Etched Headplate (1).flac" },
+        ],
+      },
+    ],
+    orphanFolders: [
+      {
+        folder: "/music/library/Unfiled/Broadcast - Tender Buttons [rip]",
+        paths: ["/music/library/Unfiled/Broadcast - Tender Buttons [rip]/01.flac"],
+      },
+    ],
+    deleteLogPath: "/tmp/library-deletes.tsv",
+    renameLogPath: "/tmp/library-renames.tsv",
+    thumbs: [],
+  },
+  tagChanges: 2,
+  deletions: 1,
+  reportPath: "/tmp/maintenance.md",
+  jsonPath: "/tmp/maintenance.json",
+  canceled: false,
+};
+
 mockCommands({
-  getSettings: () => auditSettings,
+  ...extraFixtures,
+  // `#/setup?audit-onboarding=1` renders onboarding after it is done, so the setup screen can be audited too.
+  getSettings: () =>
+    location.hash.includes("audit-onboarding") ? { ...auditSettings, onboardingDone: false } : auditSettings,
   getEngineStatus: () => ({
     ready: true,
     severity: "ok",
@@ -394,7 +560,7 @@ mockCommands({
     transferOn: false,
     includeWantlist: false,
     paused: null,
-    schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
+    schedule: { ...auditAutoSchedule, days: [...auditAutoSchedule.days] },
     hunts: 12,
     downloads: 4,
   }),
@@ -425,6 +591,42 @@ mockCommands({
   listLibraryReports: () => [],
   clearLibraryReports: () => 0,
   saveReportCopy: () => "",
+  readLibraryReport: () => "# Library report\n",
+  readLibraryPathLog: () => "at\tpath\n",
+  loadLibraryMaintenance: () => maintenanceView,
+  libraryMaintenance: () => maintenanceView,
+  applyLibraryMaintenance: () => ({
+    releases: 0,
+    tagChanges: 0,
+    deletions: 0,
+    reportPath: "/tmp/maintenance.md",
+    jsonPath: "/tmp/maintenance.json",
+    tagged: 0,
+    deleted: 0,
+    cleared: 0,
+    canceled: false,
+    failed: [],
+  }),
+  renameTrack: () => "",
+  writeTrackTags: () => null,
+  clearStaleFiled: () => null,
+  fileLocalFile: () => null,
+  deleteUntracked: () => null,
+  deleteFiledTrack: () => null,
+  removeTrack: () => null,
+  deleteReleaseFiles: () => 1,
+  adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
+  dropDuplicateCopy: () => null,
+  checkTracklist: () => ({
+    stored: 8,
+    discogs: 8,
+    positionsMatch: true,
+    titlesMatch: true,
+    onlyInStore: [],
+    onlyOnDiscogs: [],
+  }),
+  refreshTracklist: () => null,
+  getLegacyStatus: () => ({ found: false, releases: 0, files: 0, hasEnv: false }),
   renameTracks: () => ({ done: [], failed: [], logError: null }),
   fileTracks: () => ({ done: [], failed: [], logError: null }),
   saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),
@@ -655,33 +857,114 @@ mockCommands({
       },
     ],
   }),
-  searchDiscogs: () => [],
-  lookupSoulseek: () => ({
-    searchId: 1,
-    query: "",
-    catalog: null,
-    suggestions: [],
-    hidden: 0,
-    peers: 0,
-    files: 0,
-  }),
+  // Two folders for one search, so the results list has a row to judge: one complete, one partial.
+  lookupSoulseek: ({ artist, title }) => {
+    const named = `${artist} ${title}`.trim() || "broadcast tender buttons";
+    const tracks = TENDER_TITLES.slice(0, 14).map((track, index) => ({
+      position: `A${String(index + 1)}`,
+      title: track,
+      durationSeconds: 200,
+    }));
+    return {
+      searchId: 1,
+      query: named,
+      catalog: null,
+      suggestions: [
+        {
+          rank: 1,
+          peer: "vinyl-keeper",
+          directory: "Music\\Broadcast\\Tender Buttons",
+          name: "Tender Buttons",
+          tier: "flac" as const,
+          check: "clean" as const,
+          files: 14,
+          flaggedFiles: 0,
+          covered: null,
+          coverage: [],
+          tracks,
+        },
+        {
+          rank: 2,
+          peer: "mp3-complete",
+          directory: "Music\\Broadcast\\Tender Buttons [mp3]",
+          name: "Tender Buttons [mp3]",
+          tier: "mp3_320" as const,
+          check: "unverified" as const,
+          files: 20,
+          flaggedFiles: 0,
+          covered: null,
+          coverage: [],
+          tracks,
+        },
+      ],
+      hidden: 0,
+      peers: 3,
+      files: 34,
+    };
+  },
   downloadSuggestion: () => 1,
   downloadPicks: () => null,
-  paletteHits: () => [],
-  saveAutoScope: () => onboarded,
+  paletteHits: ({ text }) => {
+    const query = text.trim().toLowerCase();
+    if (query === "") {
+      return [];
+    }
+    const hits = [
+      {
+        kind: "release" as const,
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        status: "candidates_found",
+      },
+      {
+        kind: "track" as const,
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        position: "A2",
+        track: "Microscopic",
+      },
+      {
+        kind: "track" as const,
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        position: "A7",
+        track: "Black Cat (Reprise)",
+      },
+      {
+        kind: "release" as const,
+        release: 5,
+        artist: "Theo Parrish",
+        title: "Ugly Edits Vol. 3",
+        status: "complete",
+      },
+    ];
+    return hits.filter((hit) =>
+      `${hit.artist} ${hit.title} ${hit.kind === "track" ? hit.track : ""}`.toLowerCase().includes(query),
+    );
+  },
+  saveAutoScope: ({ scope }) => {
+    auditSettings = { ...auditSettings, autoScope: scope };
+    return auditSettings;
+  },
   savePreferences: ({ preferences }) => {
     auditSettings = { ...auditSettings, preferences };
     return auditSettings;
   },
-  saveSchedule: () => ({
-    searchOn: true,
-    transferOn: false,
-    includeWantlist: false,
-    paused: null,
-    schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
-    hunts: 12,
-    downloads: 4,
-  }),
+  saveSchedule: ({ schedule }) => {
+    auditAutoSchedule = { ...schedule, days: [...schedule.days] };
+    return {
+      searchOn: true,
+      transferOn: false,
+      includeWantlist: false,
+      paused: null,
+      schedule: { ...auditAutoSchedule, days: [...auditAutoSchedule.days] },
+      hunts: 12,
+      downloads: 4,
+    };
+  },
   cancelTransfers: () => null,
 });
 

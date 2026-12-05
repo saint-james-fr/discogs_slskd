@@ -2,16 +2,17 @@
 //! repoint the library root. Each reads the store first, then changes files through the `LibraryFs` port, so a dry
 //! run and a real pass share every decision.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use domain::search::{is_credited_variant, library_stem};
 use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::library::{LibraryFs, clean_file_name, library_track_file_name, read_audio};
 use crate::store::StoreError;
+
+mod duplicates;
+pub use duplicates::{DuplicateCopy, Duplicates, duplicates};
 
 /// One filed track, as the tools see it: where it is and what Discogs says it should be called.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,134 +168,6 @@ pub fn plan_for(track: &FiledTrack, folder: &Path) -> Plan {
     }
 }
 
-/// One duplicate group: files that are the same track, by the key the library uses to recognise one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Duplicates {
-    /// The track and the files holding it; more than one means a copy is redundant.
-    pub title: String,
-    pub release: ReleaseId,
-    pub files: Vec<FileId>,
-    /// A credited variant is the weaker claim: two spellings of one title, paired only because their lengths agree.
-    /// A plain copy is the same key twice, which the filing gate already calls one track.
-    pub credited_variant: bool,
-}
-
-/// Files a release holds twice for one track, in two passes over the same folder.
-///
-/// One: `library_stem` is the key, so a position difference or a "(2)" copy counter does not hide a duplicate — the
-/// same rule the filing gate uses.
-///
-/// Two: a folder can hold the same album twice under two naming conventions, one of which repeats the performing
-/// artist in the file name ("1. The 24-Carat Black - Synopsis One…" beside "01. Synopsis One…"). The release artist
-/// cannot strip that credit, so the two keys differ by exactly it and pass one never pairs them; today's
-/// `cleanup.ts` handles that with `isCreditedVariant`, and its rule (a short credit prefix on the same tail) is
-/// ported here. Names alone are too weak to act on, so a credited pair is only reported when the folder can prove
-/// the two hold the same audio: both lengths readable and agreeing within [`SAME_PERFORMANCE_SECS`].
-///
-/// Nothing here deletes. A duplicate is a claim about which file to keep, and that call is the reader's.
-#[must_use]
-pub fn duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
-    let mut groups = exact_duplicates(tracks);
-    groups.extend(credited_duplicates(tracks, &groups));
-    groups
-}
-
-/// A different rip of one performance, not two recordings: several seconds apart at most, where two takes of a
-/// track differ by far more. The 0.5 s tolerance the same-name pass uses is for copies of *one* file.
-const SAME_PERFORMANCE_SECS: f64 = 5.0;
-
-fn exact_duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
-    let mut by_key: BTreeMap<(ReleaseId, String), Vec<FileId>> = BTreeMap::new();
-    let mut titles: BTreeMap<(ReleaseId, String), String> = BTreeMap::new();
-    for track in tracks {
-        let key = stem_of(track);
-        by_key
-            .entry((track.release, key.clone()))
-            .or_default()
-            .push(track.file);
-        titles
-            .entry((track.release, key))
-            .or_insert_with(|| track.title.clone());
-    }
-    by_key
-        .into_iter()
-        .filter(|(_, files)| files.len() > 1)
-        .map(|(key, files)| Duplicates {
-            title: titles.get(&key).cloned().unwrap_or_default(),
-            release: key.0,
-            files,
-            credited_variant: false,
-        })
-        .collect()
-}
-
-/// The second pass: one file per (release, stem) that pass one left alone, paired with another by credited title.
-fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Duplicates> {
-    let paired: std::collections::HashSet<FileId> = taken
-        .iter()
-        .flat_map(|group| group.files.iter().copied())
-        .collect();
-    let loose: Vec<(&FiledTrack, String)> = tracks
-        .iter()
-        .filter(|track| !paired.contains(&track.file))
-        .map(|track| (track, stem_of(track)))
-        .collect();
-
-    let mut used = std::collections::HashSet::new();
-    let mut groups = Vec::new();
-    for (track, key) in &loose {
-        if used.contains(&track.file) {
-            continue;
-        }
-        let Some((other, other_key)) = loose.iter().find(|(other, other_key)| {
-            other.release == track.release
-                && other.file != track.file
-                && !used.contains(&other.file)
-                && is_credited_variant(other_key, key)
-                && same_performance(track, other)
-        }) else {
-            continue;
-        };
-        used.insert(track.file);
-        used.insert(other.file);
-        // The plainer name is the one to keep, so it comes first, and it names the group.
-        let (kept, extra) = if key.len() <= other_key.len() {
-            (track, other)
-        } else {
-            (other, track)
-        };
-        groups.push(Duplicates {
-            title: kept.title.clone(),
-            release: track.release,
-            files: vec![kept.file, extra.file],
-            credited_variant: true,
-        });
-    }
-    groups
-}
-
-/// Both files must have a readable length and agree within [`SAME_PERFORMANCE_SECS`]; an unreadable header proves
-/// nothing, so it never pairs.
-fn same_performance(left: &FiledTrack, right: &FiledTrack) -> bool {
-    let secs = |track: &FiledTrack| {
-        read_audio(&track.path)
-            .and_then(|truth| truth.duration_secs)
-            .map(f64::from)
-    };
-    match (secs(left), secs(right)) {
-        (Some(left), Some(right)) => (left - right).abs() <= SAME_PERFORMANCE_SECS,
-        _ => false,
-    }
-}
-
-fn stem_of(track: &FiledTrack) -> String {
-    track
-        .path
-        .file_name()
-        .map(|name| library_stem(&name.to_string_lossy(), Some(&track.artist)))
-        .unwrap_or_default()
-}
-
 /// Formats that keep every sample, and ones that throw samples away. A lossy copy of a track the folder also holds
 /// losslessly adds nothing but disk; the reverse is not true.
 const LOSSLESS: &[&str] = &["flac", "wav", "aiff", "aif", "ape", "wv"];
@@ -350,6 +223,13 @@ pub struct CopyCandidate {
     pub why: CopyReason,
 }
 
+/// A release folder on disk that holds audio but has no filed track in the store (skipped import, legacy rip, …).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OrphanFolder {
+    pub folder: PathBuf,
+    pub paths: Vec<PathBuf>,
+}
+
 /// A folder holding noticeably more files than the release's index knows about: the signature of the whole album
 /// sitting there twice under two naming conventions. Reported, never acted on by name — the names do not pair.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -358,6 +238,8 @@ pub struct ExtraCopyFolder {
     pub indexed: usize,
     pub on_disk: usize,
     pub untracked: usize,
+    /// Audio files in the folder that no track row claims (same set that tripped the threshold).
+    pub untracked_paths: Vec<PathBuf>,
 }
 
 /// What one release folder's scan found.
@@ -368,6 +250,53 @@ pub struct FolderScan {
     pub untracked: Vec<PathBuf>,
     /// Set when the folder holds materially more files than the index knows.
     pub extra_copies: Option<ExtraCopyFolder>,
+}
+
+/// Names that are never music untracked findings (covers, partial downloads, share temp files).
+#[must_use]
+pub fn is_untracked_junk(name: &str) -> bool {
+    if name.starts_with('.') {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with(".smbdelete") {
+        return true;
+    }
+    if matches!(
+        lower.as_str(),
+        "cover.jpg" | "cover.jpeg" | "folder.jpg" | "folder.jpeg"
+    ) {
+        return true;
+    }
+    // Soulseek partials: `Track.flac.<token>` where token is an opaque suffix.
+    let Some((stem, tail)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    if tail.len() >= 8
+        && tail.chars().all(|ch| ch.is_ascii_alphanumeric())
+        && stem.contains('.')
+        && matches!(
+            stem.rsplit_once('.').map(|(_, ext)| ext),
+            Some("flac" | "mp3" | "wav" | "m4a")
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// Whether a file name looks like an audio track the maintenance untracked lane should show.
+#[must_use]
+pub fn is_library_audio_name(name: &str) -> bool {
+    if is_untracked_junk(name) {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit('.').next().unwrap_or_default();
+    matches!(
+        ext,
+        "flac" | "mp3" | "wav" | "aiff" | "aif" | "m4a" | "ogg" | "opus" | "wv" | "ape"
+    )
 }
 
 /// Classifies one release folder against the tracks the database knows.
@@ -386,27 +315,68 @@ pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> 
 
     let indexed: std::collections::HashSet<&str> =
         known.iter().map(|track| track_name(&track.path)).collect();
+    let mut audio_untracked = 0usize;
     for name in &names {
         if indexed.contains(name.as_str()) {
             continue;
         }
+        if !is_library_audio_name(name) {
+            continue;
+        }
         let path = folder.join(name);
         scan.untracked.push(path.clone());
+        audio_untracked = audio_untracked.saturating_add(1);
         scan.candidates.extend(lossy_of_lossless(fs, &path, known));
     }
 
     if !indexed.is_empty() {
         let threshold = std::cmp::max(3, indexed.len().div_ceil(2));
-        if scan.untracked.len() >= threshold {
+        if audio_untracked >= threshold {
             scan.extra_copies = Some(ExtraCopyFolder {
                 folder: folder.to_path_buf(),
                 indexed: indexed.len(),
                 on_disk: names.len(),
-                untracked: scan.untracked.len(),
+                untracked: audio_untracked,
+                untracked_paths: scan.untracked.clone(),
             });
         }
     }
     scan
+}
+
+/// Top-level library folders that hold audio but no filed track points into them.
+#[must_use]
+pub fn orphan_folders<S: std::hash::BuildHasher>(
+    fs: &dyn LibraryFs,
+    library: &Path,
+    known_folders: &std::collections::HashSet<PathBuf, S>,
+) -> Vec<OrphanFolder> {
+    let Ok(entries) = std::fs::read_dir(library) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let folder = entry.path();
+        if known_folders.contains(&folder) {
+            continue;
+        }
+        let Ok(files) = fs.file_names_in(&folder) else {
+            continue;
+        };
+        let paths: Vec<PathBuf> = files
+            .iter()
+            .filter(|file| is_library_audio_name(file))
+            .map(|file| folder.join(file))
+            .collect();
+        if paths.is_empty() {
+            continue;
+        }
+        out.push(OrphanFolder { folder, paths });
+    }
+    out
 }
 
 fn track_name(path: &Path) -> &str {
@@ -637,10 +607,29 @@ pub struct Applied {
     /// Files that already said exactly what the patch wants, so nothing was written.
     pub unchanged: u32,
     pub deleted: u32,
+    /// Paths removed in this pass (for the append-only delete log / Rekordbox).
+    pub deleted_paths: Vec<PathBuf>,
+    /// The user stopped the pass before it finished.
+    pub canceled: bool,
     /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
     pub tagged_files: Vec<(PathBuf, i64)>,
     /// Failures, so one file does not stop the rest. A file that failed is still there.
     pub failed: Vec<String>,
+}
+
+/// Live counts while [`apply_all`] walks files — for a determinate progress bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyPhase {
+    Retag,
+    Delete,
+}
+
+/// One tick of an apply pass: `done`/`total` are within the current [`ApplyPhase`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApplyProgress {
+    pub phase: ApplyPhase,
+    pub done: u32,
+    pub total: u32,
 }
 
 /// One worker's result for one file, so the concurrent tag loop can be summed after every thread has joined.
@@ -677,8 +666,15 @@ pub fn apply_all<S: std::hash::BuildHasher>(
     plans: &[(&FiledTrack, Plan)],
     candidates: &[CopyCandidate],
     listed: &std::collections::HashSet<PathBuf, S>,
+    canceled: Option<&std::sync::atomic::AtomicBool>,
+    on_progress: Option<&(dyn Fn(ApplyProgress) + Sync)>,
 ) -> Applied {
     let mut applied = Applied::default();
+    let report = |phase: ApplyPhase, done: u32, total: u32| {
+        if let Some(on_progress) = on_progress {
+            on_progress(ApplyProgress { phase, done, total });
+        }
+    };
 
     // Tags are written concurrently: each one is a read-modify-write on a network share, and doing them one at a time
     // reached two folders in an hour. Each worker owns a slice of the plan list and reports what it wrote, so the
@@ -687,13 +683,21 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         Vec::new()
     } else {
         let next = std::sync::atomic::AtomicUsize::new(0);
+        let finished = std::sync::atomic::AtomicUsize::new(0);
+        let tag_total = u32::try_from(plans.len()).unwrap_or(u32::MAX);
         std::thread::scope(|scope| {
             let mut handles = Vec::new();
             for _ in 0..crate::library::report::FILE_CONCURRENCY.min(plans.len()) {
                 let next = &next;
+                let finished = &finished;
                 handles.push(scope.spawn(move || {
                     let mut mine: Vec<TagOutcome> = Vec::new();
                     loop {
+                        if canceled
+                            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+                        {
+                            break;
+                        }
                         let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((track, _)) = plans.get(index) else {
                             break;
@@ -718,27 +722,34 @@ pub fn apply_all<S: std::hash::BuildHasher>(
                                 )
                                 .is_none()
                             });
-                        if already_correct {
+                        let outcome = if already_correct {
                             let size = size_of(&track.path);
-                            mine.push(TagOutcome::Unchanged {
+                            TagOutcome::Unchanged {
                                 path: track.path.clone(),
                                 size,
-                            });
-                            continue;
-                        }
-                        match tagger.apply(&track.path, &patch) {
-                            Ok(()) => {
-                                let size = size_of(&track.path);
-                                mine.push(TagOutcome::Wrote {
-                                    path: track.path.clone(),
-                                    size,
-                                });
                             }
-                            Err(error) => mine.push(TagOutcome::Failed(format!(
-                                "tag {}: {error}",
-                                track.path.display()
-                            ))),
-                        }
+                        } else {
+                            match tagger.apply(&track.path, &patch) {
+                                Ok(()) => {
+                                    let size = size_of(&track.path);
+                                    TagOutcome::Wrote {
+                                        path: track.path.clone(),
+                                        size,
+                                    }
+                                }
+                                Err(error) => TagOutcome::Failed(format!(
+                                    "tag {}: {error}",
+                                    track.path.display()
+                                )),
+                            }
+                        };
+                        mine.push(outcome);
+                        let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        report(
+                            ApplyPhase::Retag,
+                            u32::try_from(done).unwrap_or(u32::MAX),
+                            tag_total,
+                        );
                     }
                     mine
                 }));
@@ -769,20 +780,43 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         }
     }
 
-    for candidate in candidates {
+    if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        applied.canceled = true;
+        return applied;
+    }
+
+    let delete_total = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
+    for (index, candidate) in candidates.iter().enumerate() {
+        if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            applied.canceled = true;
+            return applied;
+        }
         if !listed.contains(&candidate.path) {
             applied.failed.push(format!(
                 "refused to delete {}: the report does not list it",
                 candidate.path.display()
             ));
+            report(
+                ApplyPhase::Delete,
+                u32::try_from(index + 1).unwrap_or(u32::MAX),
+                delete_total,
+            );
             continue;
         }
         match fs.remove_file(&candidate.path) {
-            Ok(()) => applied.deleted = applied.deleted.saturating_add(1),
+            Ok(()) => {
+                applied.deleted = applied.deleted.saturating_add(1);
+                applied.deleted_paths.push(candidate.path.clone());
+            }
             Err(error) => applied
                 .failed
                 .push(format!("delete {}: {error}", candidate.path.display())),
         }
+        report(
+            ApplyPhase::Delete,
+            u32::try_from(index + 1).unwrap_or(u32::MAX),
+            delete_total,
+        );
     }
 
     applied

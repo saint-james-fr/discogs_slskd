@@ -1,0 +1,15 @@
+options:
+  # Last rebuild-era tag; after shipping v2.0.0, move this to the latest v* tag.
+  prev_tag: "rebuild-v0.5.2"
+
+projects:
+  - name: "darksoulseek"
+    id: 1
+    tag_prefix: "v"
+    labels: cargo
+    version:
+      file: "VERSION"
+
+sizes:
+  use_angular: true
+  fail: ["*"]

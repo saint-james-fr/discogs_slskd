@@ -169,3 +169,102 @@ async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
             .is_some_and(|source| source.rejected_at.is_some())
     );
 }
+
+#[tokio::test]
+async fn a_request_job_still_queued_keeps_its_transfer_patient() {
+    use domain::{JobPayload, PeerName};
+    use dss_core::testing::enqueue;
+
+    let (app, clock, slskd) = world(requested_from_one_peer()).await;
+    // The click queued the request; a busy transfer group has not claimed it yet.
+    with_connection(&app, |conn| {
+        enqueue(
+            conn,
+            &JobPayload::RequestTransfers {
+                release: ReleaseId(1),
+                transfer: TransferId("1:1".into()),
+                peer: PeerName("peer-a".into()),
+                remote_path: "Music\\peer-a\\Album\\01 Track 1.flac".into(),
+                size: 1,
+            },
+            Origin::User,
+            Timestamp(0),
+        )
+        .unwrap();
+    })
+    .await;
+
+    // Past the missing grace, past the 90-second requested limit: the request is still queued, so nothing is lost.
+    for _ in 0..4 {
+        tick(&app, slskd.as_ref(), Origin::Background)
+            .await
+            .unwrap();
+        clock.advance(std::time::Duration::from_secs(31));
+    }
+
+    let release = view(&app).await;
+    assert_eq!(
+        release.transfers[0].peer.0, "peer-a",
+        "a transfer whose request job has not run yet is not lost"
+    );
+    assert!(
+        release
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none()),
+        "no source is rejected for a request that is still queued"
+    );
+}
+
+/// One HTTP request per transfer, awaited in sequence, made a tick with hundreds of transfers take seconds. The
+/// monitor polls them together instead; this is the regression test for the overlap.
+#[tokio::test]
+async fn transfer_polls_overlap_instead_of_running_one_at_a_time() {
+    use std::time::Duration;
+
+    const TRANSFERS: i64 = 32;
+    let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
+    let clock = Arc::new(ManualClock::new(Timestamp(0)));
+    let app = App::new(
+        writer,
+        Arc::clone(&clock) as Arc<dyn dss_core::clock::Clock>,
+        Arc::new(MemorySecrets::default()),
+    );
+    with_connection(&app, |conn| {
+        for id in 1..=TRANSFERS {
+            let transfer = format!("{id}:1");
+            let release = ReleaseBuilder::new(ReleaseId(id))
+                .tracks(&["1"])
+                .transfer(
+                    &transfer,
+                    "1",
+                    "peer",
+                    TransferState::InProgress { bytes: 1 },
+                )
+                .source("peer", &["1"])
+                .build()
+                .unwrap();
+            save_release(conn, None, &release).unwrap();
+        }
+    })
+    .await;
+
+    let slskd = FakeSlskd::default();
+    slskd.set_transfer_polls_to_complete(10);
+    slskd.set_poll_pause(Duration::from_millis(50));
+    for id in 1..=TRANSFERS {
+        slskd.register_deferred(
+            &TransferId(format!("{id}:1")),
+            &"peer".into(),
+            "Music\\peer\\a.flac",
+        );
+    }
+
+    tick(&app, &slskd, Origin::Background).await.unwrap();
+
+    assert!(
+        slskd.max_polls_in_flight() > 1,
+        "the monitor awaited one poll at a time (max in flight: {})",
+        slskd.max_polls_in_flight()
+    );
+}

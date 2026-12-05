@@ -5,6 +5,7 @@ import {
   catalogLine,
   checkLabel,
   coverageOf,
+  deepLinkFromQuery,
   durationText,
   emptyFields,
   matchLine,
@@ -101,4 +102,16 @@ it("writes a duration, and nothing when the peer did not say", () => {
   expect(durationText(5)).toBe("0:05");
   expect(durationText(null)).toBe("");
   expect(durationText(0)).toBe("");
+});
+
+it("reads only a link that names something, capped and trimmed", () => {
+  expect(
+    deepLinkFromQuery({ artist: " Byron Stingily ", track: ["Hate Won't Change Me", "other"], run: "1" }),
+  ).toEqual({
+    fields: { artist: "Byron Stingily", title: "", track: "Hate Won't Change Me" },
+    run: true,
+  });
+  expect(deepLinkFromQuery({ run: "1" })).toBeNull();
+  expect(deepLinkFromQuery({ track: "x".repeat(300) })?.fields.track).toHaveLength(200);
+  expect(deepLinkFromQuery({ artist: "Broadcast" })?.run).toBe(false);
 });

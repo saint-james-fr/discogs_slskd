@@ -220,7 +220,12 @@ const scopes = computed(() =>
 
 <template>
   <section class="statistics" aria-labelledby="statistics-title" :aria-busy="stats.isPending.value">
-    <UiPageHeader title="Statistics" title-id="statistics-title">
+    <UiPageHeader
+      eyebrow="Insights"
+      title="Statistics"
+      title-id="statistics-title"
+      description="How the library is doing, at a glance."
+    >
       <template v-if="view" #status>{{ view.accounting.total.toLocaleString() }} releases</template>
     </UiPageHeader>
     <UiSkeleton v-if="stats.isPending.value" shape="text" :lines="4" />
@@ -271,23 +276,38 @@ const scopes = computed(() =>
             chart-label="Enrichment coverage"
             :labels="enrichmentChart.labels"
             :datasets="enrichmentChart.datasets"
-            :height="260"
+            :height="300"
           />
         </section>
       </div>
 
-      <section v-if="funnelChart !== null" class="chart-panel chart-panel-wide">
-        <h2><UiIcon name="library" /> By status</h2>
-        <StatsChart
-          type="bar"
-          chart-label="Releases by status"
-          :labels="funnelChart.labels"
-          :datasets="funnelChart.datasets"
-          :height="Math.max(220, funnelChart.labels.length * 36)"
-        />
-      </section>
+      <div class="chart-grid">
+        <section v-if="funnelChart !== null" class="chart-panel">
+          <h2><UiIcon name="library" /> By status</h2>
+          <StatsChart
+            type="bar"
+            chart-label="Releases by status"
+            :labels="funnelChart.labels"
+            :datasets="funnelChart.datasets"
+            :height="Math.max(220, funnelChart.labels.length * 36)"
+          />
+        </section>
 
-      <section v-if="genreChart !== null" class="chart-panel chart-panel-wide">
+        <section v-if="failureChart !== null" class="chart-panel">
+          <h2><UiIcon name="alert" /> Failed downloads</h2>
+          <p class="section-note">Releases that hit each failure at least once, across every attempt.</p>
+          <StatsChart
+            type="bar"
+            horizontal
+            chart-label="Failed releases by reason"
+            :labels="failureChart.labels"
+            :datasets="failureChart.datasets"
+            :height="Math.max(220, failureChart.labels.length * 30)"
+          />
+        </section>
+      </div>
+
+      <section v-if="genreChart !== null" class="chart-panel">
         <h2><UiIcon name="music" /> By genre</h2>
         <p class="section-note">
           Top {{ GENRE_CHART_LIMIT }} genres by collection size. Stacks show how many are already in your
@@ -301,19 +321,6 @@ const scopes = computed(() =>
           :labels="genreChart.labels"
           :datasets="genreChart.datasets"
           :height="Math.max(280, genreChart.labels.length * 32)"
-        />
-      </section>
-
-      <section v-if="failureChart !== null" class="chart-panel chart-panel-wide">
-        <h2><UiIcon name="alert" /> Failed downloads</h2>
-        <p class="section-note">Releases that hit each failure at least once, across every attempt.</p>
-        <StatsChart
-          type="bar"
-          horizontal
-          chart-label="Failed releases by reason"
-          :labels="failureChart.labels"
-          :datasets="failureChart.datasets"
-          :height="Math.max(220, failureChart.labels.length * 30)"
         />
       </section>
 
@@ -351,6 +358,7 @@ const scopes = computed(() =>
 .hero {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  align-items: stretch;
   gap: var(--space-md);
   margin: 0;
   padding: 0;
@@ -392,11 +400,18 @@ const scopes = computed(() =>
 .chart-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: stretch;
   gap: var(--space-lg);
-  align-items: start;
 }
 
 .chart-panel {
+  height: 100%;
+
+  /* A canvas has a 300px intrinsic width; the card must be allowed to be narrower than it. */
+  min-width: 0;
+
+  /* One dashboard tile height (layout), so every row bottoms out on the same line. */
+  min-height: 376px;
   padding: var(--space-lg);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);

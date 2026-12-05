@@ -11,7 +11,7 @@ tauri="$(sed -n '/collect_commands!\[/,/^ *\]/p' src-tauri/src/ipc/mod.rs \
 daemon="$(sed -n '/^commands! {/,/^}/p' crates/daemon/src/http.rs \
   | grep -oE '^    "[a-z_0-9]+"' | tr -d ' "' | sort -u)"
 # The routes that need a hand-written handler (not the macro) still count.
-daemon="$(printf '%s\nget_app_info\nlookup_soulseek\n' "$daemon" | sort -u)"
+daemon="$(printf '%s\nget_app_info\nlookup_soulseek\nlibrary_maintenance\napply_library_maintenance\n' "$daemon" | sort -u)"
 
 missing="$(comm -23 <(printf '%s\n' "$tauri") <(printf '%s\n' "$daemon"))"
 if [[ -n "$missing" ]]; then

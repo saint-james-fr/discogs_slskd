@@ -41,6 +41,11 @@ const sidecar = join(resolved, "Contents", "Resources", "slskd", "slskd");
 if (!existsSync(sidecar)) {
   fail(`the slskd sidecar is missing at ${sidecar}`);
 }
+// slskd resolves wwwroot next to its binary (ContentPath) and refuses to start without it.
+const sidecarWeb = join(resolved, "Contents", "Resources", "slskd", "wwwroot");
+if (!existsSync(sidecarWeb)) {
+  fail(`the slskd web assets are missing at ${sidecarWeb}`);
+}
 
 // A scratch data directory, so the smoke never reads or writes the user's real library or store.
 const dataDir = mkdtempSync(join(tmpdir(), "dss-boot-"));

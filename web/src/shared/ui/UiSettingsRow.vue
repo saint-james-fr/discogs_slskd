@@ -71,6 +71,21 @@ const { layout = "inline" } = defineProps<{
   line-height: var(--line-height-callout);
 }
 
+/* Narrow: the control moves under its label instead of being squeezed beside it. */
+@media (width < 56.25rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-md);
+    padding: var(--space-lg) var(--space-xl);
+  }
+
+  .control {
+    justify-content: flex-start;
+    min-width: 0;
+  }
+}
+
 .hint {
   max-width: 58ch;
   margin: 0;
@@ -91,16 +106,5 @@ const { layout = "inline" } = defineProps<{
   display: grid;
   justify-content: stretch;
   gap: var(--space-sm);
-}
-
-@media (width <= 640px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .control {
-    justify-content: flex-start;
-  }
 }
 </style>

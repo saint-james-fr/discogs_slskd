@@ -2,7 +2,7 @@
 
 mod acquire;
 pub mod auto_plan;
-#[cfg(any(test, debug_assertions))]
+#[cfg(any(test, debug_assertions, feature = "testing"))]
 mod builder;
 mod decide;
 mod decision;
@@ -12,6 +12,7 @@ pub mod lookup;
 mod moves_on;
 mod needs_you;
 mod peer;
+mod primary_action;
 mod quality;
 mod release;
 mod retry;
@@ -23,9 +24,12 @@ mod source;
 pub mod timeline;
 mod values;
 
-pub use acquire::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_gaps, plan_ranked};
+pub use acquire::{
+    GapPlan, LeftOut, LeftOutReason, PlanPick, PlanTrackAvailability, plan_gaps, plan_ranked,
+    plan_track_availability,
+};
 pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
-#[cfg(any(test, debug_assertions))]
+#[cfg(any(test, debug_assertions, feature = "testing"))]
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{
@@ -43,13 +47,14 @@ pub use lookup::{
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};
 pub use peer::{PeerFilters, PeerSignal};
+pub use primary_action::{PrimaryAction, PrimaryKind, primary_action};
 pub use quality::QualityTier;
 pub use release::{
     Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackHunt,
     TrackOutcome, Transfer, TransferState,
 };
 pub use retry::{TrackRetry, ladder as retry_ladder};
-pub use rollup::{ReleaseStatus, Rollup};
+pub use rollup::{ReleaseStatus, Rollup, TrackProgress};
 pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};
 pub use source::{

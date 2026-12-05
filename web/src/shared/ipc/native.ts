@@ -45,3 +45,18 @@ export const revealInFileManager = async (path: string): Promise<void> => {
   }
   await openPath(path);
 };
+
+/**
+ * Offers a file download in the browser. Desktop callers should use `pickSavePath` + a write command instead.
+ */
+export const downloadTextFile = (filename: string, text: string, mime: string): void => {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = "noopener";
+  anchor.click();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60_000);
+};

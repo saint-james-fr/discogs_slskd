@@ -62,11 +62,8 @@ Three sensible release models were on the table:
 
 ## Open Questions
 
-- **`prev_tag` for first 2.0.0 changelog:** `rebuild-v0.5.2`, a new `versio-prev` at pre-bump HEAD, or `1.0.66` (cross-era notes only)?
-- **`darksoulseekd`:** Same **2.0.0** as desktop, or independent daemon semver under `deploy/`?
-- **Release automation:** Versio-only vs `just release` wrapper (bump `VERSION`, sync, `verify-release`, Tauri bundle tag)?
-- **Display string:** Show `2.0.0` only, or `2.0.0 (rebuild)` while bundle ID still says `.rebuild`?
+(Resolved in [plan](../plans/2026-12-02-versioning-and-release-plan.md).)
 
 ## Next Steps
 
-→ `/workflows:plan` — implement `VERSION`, sync script, `.versio.yaml`, initial bump to **2.0.0**, document user-facing “new era” release notes vs Electron **1.0.66**.
+Plan implemented — ship with `just verify-release` + Tauri build + Versio `v2.0.0` when ready.

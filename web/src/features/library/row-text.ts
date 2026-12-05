@@ -7,12 +7,11 @@ import { releaseState } from "@/shared/release-status";
 export type RowState = { headline: string; detail?: string; tone: PillTone };
 
 /**
- * What the list says about a release, in today's app's words: the status, then the part the user actually needs —
- * a running search, a download in progress, or how many tracks are still missing.
+ * What the list says about a release, in today's app's words: the status and, while a search waits or runs, what it
+ * is doing. The track counts and "still missing" line belong to the row's bar, so the copy never repeats it.
  */
 export const rowState = (release: ReleaseRow): RowState => {
   const { label, tone } = releaseState(release);
-  const missing = release.wanted - release.filed;
 
   if (release.search === "searching") {
     return { headline: label, detail: "Searching Soulseek…", tone };
@@ -20,29 +19,25 @@ export const rowState = (release: ReleaseRow): RowState => {
   if (release.search === "queued") {
     return { headline: label, detail: "Search queued", tone };
   }
-  if (release.status === "transferring") {
-    return {
-      headline: label,
-      detail: `${String(release.filed)} of ${String(release.wanted)} tracks filed`,
-      tone,
-    };
-  }
-  if (release.hunting && missing > 0) {
-    return {
-      headline: label,
-      detail: `${String(missing)} ${missing === 1 ? "track" : "tracks"} still missing`,
-      tone,
-    };
-  }
   return { headline: label, tone };
 };
 
-/** The second line of the record cell: the track count, and the scope when it is not the collection. */
-export const rowMeta = (release: ReleaseRow) => {
-  // A skipped or never-hunted release has no count to show; its status pill already carries the state.
-  const tracks = release.wanted === 0 ? "" : `${String(release.filed)}/${String(release.wanted)} tracks`;
-  const scope = release.scope === "collection" ? null : release.scope === "wantlist" ? "Wantlist" : "Other";
-  return [tracks, scope].filter((part): part is string => Boolean(part)).join(" · ");
+/** The second line of the record cell: the scope, on the pages that mix scopes (Hunt). The bar carries the counts. */
+export const rowMeta = (release: ReleaseRow) =>
+  release.scope === "collection" ? "" : release.scope === "wantlist" ? "Wantlist" : "Other";
+
+/**
+ * Every wanted track has a source above the floor: the bar is all green and the release is one click from a full
+ * download. Downloads in flight are blue, so a release with any is not all green.
+ */
+export const isAllGreen = (release: ReleaseRow): boolean => {
+  const { progress } = release;
+  return (
+    release.status === "candidates_found" &&
+    progress.found > 0 &&
+    progress.remaining === 0 &&
+    progress.downloading === 0
+  );
 };
 
 /** The one action the row offers, or `undefined` when the row's status has nothing to start. */

@@ -1,0 +1,125 @@
+# Local mirror: scripts/check-ci.sh <rust|web> + Contract workflow (Docker).
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches:
+      - develop
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: gate (${{ matrix.side }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [rust, web]
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: changed paths
+        id: paths
+        run: |
+          eval "$(bash scripts/ci-paths.sh)"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "ipc=$ipc" >> "$GITHUB_OUTPUT"
+          echo "setup=$setup" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        if: matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
+        with:
+          toolchain: 1.95.0
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
+
+      - uses: extractions/setup-just@v3
+
+      - uses: taiki-e/install-action@nextest
+        if: matrix.side == 'rust' && github.event_name == 'push'
+      - uses: taiki-e/install-action@cargo-deny
+        if: matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
+
+      - name: Linux deps (linker + test tools)
+        if: matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mold ffmpeg
+
+      - uses: actions/cache@v4
+        if: matrix.side == 'rust' && github.event_name == 'push'
+        id: machete-cache
+        with:
+          path: ~/.cargo/bin/cargo-machete
+          key: cargo-machete-0.9.1-${{ runner.os }}
+
+      - name: cargo-machete
+        if: matrix.side == 'rust' && github.event_name == 'push' && steps.machete-cache.outputs.cache-hit != 'true'
+        # 0.10+ needs unstable `path::is_empty`; pin until upstream fixes (E0658 on 1.95).
+        run: cargo install cargo-machete --version 0.9.1 --locked
+
+      - uses: actions/setup-node@v4
+        if: matrix.side == 'web' && (github.event_name == 'push' || steps.paths.outputs.web == 'true')
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+
+      - name: Linux system deps (Tauri / export-bindings)
+        if: >-
+          matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
+          && (github.event_name == 'push' || steps.paths.outputs.setup == 'true')
+        run: bash scripts/ci-setup.sh
+
+      - name: yarn install
+        if: matrix.side == 'web' && (github.event_name == 'push' || steps.paths.outputs.web == 'true')
+        working-directory: web
+        run: yarn install --frozen-lockfile
+
+      - name: check
+        run: bash scripts/check-ci.sh "${{ matrix.side }}"
+
+  contract:
+    name: slskd contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: mold (linker)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mold
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: extractions/setup-just@v3
+
+      - uses: taiki-e/install-action@nextest
+
+      - name: just test-contract
+        env:
+          DSS_ALLOW_NETWORK_TESTS: "1"
+        run: just test-contract

@@ -1,8 +1,12 @@
 //! One run of the bundled slskd: started under a watchdog, probed until it answers, asked to stop.
 //!
-//! The watchdog is a POSIX shell that owns slskd inside its own process group. It stops slskd when the app's
-//! process disappears, which covers the cases where no shutdown code runs (crash, force quit, `kill -9`). The
-//! group id goes to a pid file so the next start reaps a group the watchdog itself failed to stop.
+//! On macOS and Linux the watchdog is a POSIX shell that owns slskd inside its own process group. It stops slskd
+//! when the app's process disappears, which covers the cases where no shutdown code runs (crash, force quit,
+//! `kill -9`). The group id goes to a pid file so the next start reaps a group the watchdog itself failed to stop.
+//!
+//! Windows has no shell watchdog or process groups: slskd runs in a job object with kill-on-close, so the kernel
+//! terminates it when the app exits, however it exits. That is also the stop path — Windows has no `SIGTERM` for a
+//! console process — so the stop is abrupt there, and `SQLite`'s WAL is what makes it safe.
 
 use std::fs::File;
 use std::io::{self, Write};
@@ -13,19 +17,31 @@ use std::time::Duration;
 use tokio::process::{Child, Command};
 
 use super::probe::Probe;
-use super::spec::{SidecarSpec, path_text};
+use super::spec::SidecarSpec;
+#[cfg(unix)]
+use super::spec::path_text;
 use crate::clock::Clock;
 
 /// How long slskd gets to flush its database after SIGTERM before it is killed.
 pub const STOP_GRACE: Duration = Duration::from_secs(10);
+#[cfg(windows)]
+/// A single-file .NET app can spend a while unpacking on a cold machine.
+const START_TIMEOUT: Duration = Duration::from_mins(1);
+#[cfg(not(windows))]
 const START_TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(unix)]
 const REAP_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_EVERY: Duration = Duration::from_millis(250);
 const ANOTHER_INSTANCE: &str = "An instance of slskd is already running";
 const OUTPUT_TAIL_LINES: usize = 8;
 const LOG_FILE: &str = "sidecar.log";
 
+/// Windows keeps the child's console hidden; the app itself is a windows-subsystem binary.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// `$1` is the pid to watch, `$2` the grace in seconds, the rest is the slskd command line.
+#[cfg(unix)]
 const WATCHDOG: &str = r#"parent=$1; grace=$2; shift 2
 "$@" &
 child=$!
@@ -59,7 +75,7 @@ pub enum SidecarError {
     #[error("slskd exited while starting ({status}): {output}")]
     ExitedEarly { status: ExitStatus, output: String },
     /// slskd allows one instance per login session: the user's own slskd, or today's app's, blocks this one.
-    #[error("another slskd is already running on this Mac")]
+    #[error("another slskd is already running on this machine")]
     AlreadyRunning,
     /// The listen port was already bound, so slskd could not accept peers and exited.
     #[error("port {} is already in use", crate::engine::LISTEN_PORT)]
@@ -68,57 +84,30 @@ pub enum SidecarError {
     NotAnswering,
 }
 
-/// A running slskd. Dropping it without [`Sidecar::stop`] still asks the process group to stop.
+/// A running slskd. Dropping it without [`Sidecar::stop`] still stops the process (or its group).
 #[derive(Debug)]
 pub struct Sidecar {
-    watchdog: Child,
+    /// The process the app owns: the POSIX watchdog on Unix, slskd itself on Windows.
+    child: Child,
+    #[cfg(unix)]
     group: u32,
+    /// Windows' kernel guarantee: the job kills slskd when this handle closes, including on a crash.
+    #[cfg(windows)]
+    job: Option<win32job::Job>,
     pid_file: PathBuf,
     stopped: bool,
 }
 
 impl Sidecar {
     pub async fn start(spec: &SidecarSpec, clock: &dyn Clock) -> Result<Self, SidecarError> {
+        #[cfg(unix)]
         reap_stale(spec, clock).await;
-        std::fs::create_dir_all(&spec.app_dir).map_err(SidecarError::Spawn)?;
-        let log = File::create(spec.app_dir.join(LOG_FILE)).map_err(SidecarError::Spawn)?;
-        let log_err = log.try_clone().map_err(SidecarError::Spawn)?;
-
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "core::engine starts the slskd sidecar"
-        )]
-        let mut command = Command::new("/bin/sh");
-        command
-            .arg("-c")
-            .arg(WATCHDOG)
-            .arg("slskd-watchdog")
-            .arg(spec.parent.to_string())
-            .arg(STOP_GRACE.as_secs().to_string())
-            .arg(&spec.binary)
-            .arg("--app-dir")
-            .arg(&spec.app_dir)
-            .envs(spec.environment())
-            .stdin(Stdio::null())
-            .stdout(log)
-            .stderr(log_err)
-            .process_group(0);
-        let watchdog = command.spawn().map_err(SidecarError::Spawn)?;
-        let group = watchdog
-            .id()
-            .ok_or_else(|| SidecarError::Spawn(io::Error::other("the watchdog exited at once")))?;
-        let mut sidecar = Self {
-            watchdog,
-            group,
-            pid_file: spec.pid_file(),
-            stopped: false,
-        };
-        write_pid_file(&sidecar.pid_file, group).map_err(SidecarError::Spawn)?;
+        let mut sidecar = Self::spawn(spec)?;
 
         let probe = Probe::new(spec.ports.http, &spec.api_key).map_err(SidecarError::Spawn)?;
         let deadline = clock.now().plus(START_TIMEOUT);
         loop {
-            if let Some(status) = sidecar.watchdog.try_wait().map_err(SidecarError::Spawn)? {
+            if let Some(status) = sidecar.child.try_wait().map_err(SidecarError::Spawn)? {
                 sidecar.forget();
                 let output = output_tail(&spec.app_dir.join(LOG_FILE));
                 if output.contains(ANOTHER_INSTANCE) {
@@ -140,31 +129,136 @@ impl Sidecar {
         }
     }
 
+    #[cfg(unix)]
+    fn spawn(spec: &SidecarSpec) -> Result<Self, SidecarError> {
+        let (log, log_err) = log_files(spec)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "core::engine starts the slskd sidecar"
+        )]
+        let mut command = Command::new("/bin/sh");
+        command
+            .arg("-c")
+            .arg(WATCHDOG)
+            .arg("slskd-watchdog")
+            .arg(spec.parent.to_string())
+            .arg(STOP_GRACE.as_secs().to_string())
+            .arg(&spec.binary)
+            .arg("--app-dir")
+            .arg(&spec.app_dir)
+            .envs(spec.environment())
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .process_group(0);
+        let child = command.spawn().map_err(SidecarError::Spawn)?;
+        let group = child
+            .id()
+            .ok_or_else(|| SidecarError::Spawn(io::Error::other("the watchdog exited at once")))?;
+        let pid_file = spec.pid_file();
+        write_pid_file(&pid_file, group).map_err(SidecarError::Spawn)?;
+        Ok(Self {
+            child,
+            group,
+            pid_file,
+            stopped: false,
+        })
+    }
+
+    /// No shell on Windows: slskd is the direct child, and a kill-on-close job is its watchdog. Closing the
+    /// handle — on stop, on a crash, on force quit — is what stops the process tree.
+    #[cfg(windows)]
+    fn spawn(spec: &SidecarSpec) -> Result<Self, SidecarError> {
+        let (log, log_err) = log_files(spec)?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "core::engine starts the slskd sidecar"
+        )]
+        let mut command = Command::new(&spec.binary);
+        command
+            .arg("--app-dir")
+            .arg(&spec.app_dir)
+            .envs(spec.environment())
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .creation_flags(CREATE_NO_WINDOW);
+        let mut child = command.spawn().map_err(SidecarError::Spawn)?;
+
+        let mut info = win32job::ExtendedLimitInfo::new();
+        info.limit_kill_on_job_close();
+        let job = win32job::Job::create_with_limit_info(&info).map_err(|error| {
+            child.start_kill().ok();
+            SidecarError::Spawn(io::Error::other(error.to_string()))
+        })?;
+        let Some(handle) = child.raw_handle() else {
+            child.start_kill().ok();
+            return Err(SidecarError::Spawn(io::Error::other(
+                "the slskd process handle is gone",
+            )));
+        };
+        job.assign_process(handle as isize).map_err(|error| {
+            child.start_kill().ok();
+            SidecarError::Spawn(io::Error::other(error.to_string()))
+        })?;
+
+        let pid_file = spec.pid_file();
+        if let Some(pid) = child.id() {
+            write_pid_file(&pid_file, pid).map_err(SidecarError::Spawn)?;
+        }
+        Ok(Self {
+            child,
+            job: Some(job),
+            pid_file,
+            stopped: false,
+        })
+    }
+
     /// The watchdog's process group: slskd and the shell watching it.
+    #[cfg(unix)]
     pub fn group(&self) -> u32 {
         self.group
     }
 
     /// Resolves when slskd exits on its own.
     pub async fn exited(&mut self) -> io::Result<ExitStatus> {
-        let status = self.watchdog.wait().await;
+        let status = self.child.wait().await;
         self.forget();
         status
     }
 
     /// Asks slskd to stop, kills it if it is still there after the grace period.
     pub async fn stop(mut self, clock: &dyn Clock) -> Option<ExitStatus> {
-        signal_group(self.group, "TERM");
+        self.request_stop();
         let deadline = clock.now().plus(STOP_GRACE + Duration::from_secs(5));
         let status = tokio::select! {
-            status = self.watchdog.wait() => status.ok(),
+            status = self.child.wait() => status.ok(),
             () = clock.sleep_until(deadline) => {
-                signal_group(self.group, "KILL");
-                self.watchdog.wait().await.ok()
+                self.kill_now();
+                self.child.wait().await.ok()
             }
         };
         self.forget();
         status
+    }
+
+    fn request_stop(&mut self) {
+        #[cfg(unix)]
+        signal_group(self.group, "TERM");
+        // Windows has no SIGTERM for a console process; closing the job is the stop.
+        #[cfg(windows)]
+        {
+            self.job = None;
+        }
+    }
+
+    fn kill_now(&mut self) {
+        #[cfg(unix)]
+        signal_group(self.group, "KILL");
+        #[cfg(windows)]
+        {
+            self.job = None;
+        }
     }
 
     fn forget(&mut self) {
@@ -176,13 +270,21 @@ impl Sidecar {
 impl Drop for Sidecar {
     fn drop(&mut self) {
         if !self.stopped {
-            signal_group(self.group, "TERM");
+            self.request_stop();
         }
     }
 }
 
+fn log_files(spec: &SidecarSpec) -> Result<(File, File), SidecarError> {
+    std::fs::create_dir_all(&spec.app_dir).map_err(SidecarError::Spawn)?;
+    let log = File::create(spec.app_dir.join(LOG_FILE)).map_err(SidecarError::Spawn)?;
+    let log_err = log.try_clone().map_err(SidecarError::Spawn)?;
+    Ok((log, log_err))
+}
+
 /// Stops a group left by an earlier run, once the pid file shows it still runs our slskd, and waits for it
 /// to let go of its ports.
+#[cfg(unix)]
 async fn reap_stale(spec: &SidecarSpec, clock: &dyn Clock) {
     let Ok(text) = std::fs::read_to_string(spec.pid_file()) else {
         return;
@@ -200,6 +302,7 @@ async fn reap_stale(spec: &SidecarSpec, clock: &dyn Clock) {
     remove_pid_file(&spec.pid_file());
 }
 
+#[cfg(unix)]
 fn group_alive(group: u32) -> bool {
     #[expect(
         clippy::disallowed_methods,
@@ -214,6 +317,7 @@ fn group_alive(group: u32) -> bool {
 }
 
 /// A pid can be reused; only a watchdog whose command line names this binary is ours.
+#[cfg(unix)]
 fn runs_binary(pid: u32, binary: &Path) -> bool {
     #[expect(
         clippy::disallowed_methods,
@@ -228,6 +332,7 @@ fn runs_binary(pid: u32, binary: &Path) -> bool {
     })
 }
 
+#[cfg(unix)]
 fn signal_group(group: u32, signal: &str) {
     #[expect(
         clippy::disallowed_methods,

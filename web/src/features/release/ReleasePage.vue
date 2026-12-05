@@ -9,14 +9,18 @@ import { tierOfFile } from "@/shared/quality-tier";
 import {
   commands,
   errorMessage,
+  inShell,
   openInBrowser,
   revealInFileManager,
   type MatchDto,
   type PickDto,
   type TrackPickDto,
+  type TrackRow,
 } from "@/shared/ipc";
 import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
+import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import type { IconName } from "@/shared/ui/icons";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -25,7 +29,9 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 import { fileQuality } from "./file-quality";
 import HistorySection from "./HistorySection.vue";
 import ReleaseHero from "./ReleaseHero.vue";
+import ReleaseArtworkPanel from "./ReleaseArtworkPanel.vue";
 import ReleaseMetrics from "./ReleaseMetrics.vue";
+import { useReleaseArtwork } from "./use-release-artwork";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
@@ -46,6 +52,21 @@ const release = useQuery({
 
 const view = computed(() => release.data.value ?? undefined);
 const engine = useQuery(engineStatusQuery);
+
+const hasFiledTracks = computed(
+  () => Boolean(view.value?.libraryFolder) || (view.value?.tracks.some((track) => track.filed) ?? false),
+);
+
+const artwork = useReleaseArtwork(
+  () => releaseId,
+  () => hasFiledTracks.value,
+);
+
+const showArtworkPanel = computed(() => hasFiledTracks.value);
+
+const artworkError = computed(() =>
+  artwork.isError.value && artwork.error.value ? errorMessage(artwork.error.value) : undefined,
+);
 
 const hunt = useMutation({ mutationFn: () => commands.huntRelease(releaseId) });
 const stopHunt = useMutation({ mutationFn: () => commands.stopHunt(releaseId) });
@@ -142,14 +163,7 @@ const belowFloorCount = computed(
 );
 
 const primary = computed(() =>
-  view.value
-    ? primaryAction({
-        release: view.value.release,
-        tracks: view.value.tracks,
-        plan: view.value.plan,
-        activeTransfers: view.value.activeTransfers,
-      })
-    : { kind: "none" as const, label: "" },
+  view.value ? primaryAction(view.value) : { kind: "none" as const, label: "" },
 );
 
 const primaryIcon = computed<IconName>(() => {
@@ -352,6 +366,129 @@ const confirmRemove = () => {
   }
 };
 
+/** File deletion changes both this page and the library list; one refetch keeps them together. */
+const refetchAfterFiles = async () => {
+  await release.refetch();
+  await client.invalidateQueries({ queryKey: releaseKeys.lists() });
+};
+
+const deleteNote = ref<string | null>(null);
+watch(
+  () => releaseId,
+  () => {
+    deleteNote.value = null;
+  },
+);
+
+const deleteFiledTrack = useMutation({
+  mutationFn: (position: string) => commands.deleteFiledTrack(releaseId, position),
+  onMutate: () => {
+    deleteNote.value = null;
+  },
+  onSuccess: async () => {
+    deleteNote.value = "Deleted the filed file · path logged.";
+    await refetchAfterFiles();
+  },
+  onError: refetchAfterFiles,
+});
+
+const confirmDeleteFiledTrack = (track: TrackRow) => {
+  const path = track.filedPath ?? "the filed copy";
+  const hunting = view.value?.release.hunting
+    ? "\n\nThis release is hunting; it will download the track again."
+    : "";
+  const confirmed = window.confirm(
+    `Permanently delete “${track.title}” from the library?\n\n${path}\n\n` +
+      `The file is unlinked and appended to library-deletes.tsv; there is no undo. The track stays on the release, missing.${hunting}`,
+  );
+  if (confirmed) {
+    deleteFiledTrack.mutate(track.position);
+  }
+};
+
+const removeRow = useMutation({
+  mutationFn: (position: string) => commands.removeTrack(releaseId, position),
+  onMutate: () => {
+    deleteNote.value = null;
+  },
+  onSuccess: async () => {
+    deleteNote.value = "Track removed from the release.";
+    await refetchAfterFiles();
+  },
+  onError: refetchAfterFiles,
+});
+
+const confirmRemoveRow = (track: TrackRow) => {
+  const file = track.filedPath ? `\n\nIts file is deleted and logged:\n${track.filedPath}` : "";
+  const confirmed = window.confirm(
+    `Remove “${track.title}” from this release?${file}\n\n` +
+      "The tracklist will no longer list it. A Discogs tracklist refresh can add it back if Discogs lists it.",
+  );
+  if (confirmed) {
+    removeRow.mutate(track.position);
+  }
+};
+
+const deleteFiles = useMutation({
+  mutationFn: () => commands.deleteReleaseFiles(releaseId),
+  onMutate: () => {
+    deleteNote.value = null;
+  },
+  onSuccess: async (deleted) => {
+    deleteNote.value = `Deleted ${String(deleted)} ${deleted === 1 ? "file" : "files"} · paths logged.`;
+    await refetchAfterFiles();
+  },
+  onError: refetchAfterFiles,
+});
+
+const confirmDeleteFiles = () => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  const filedTracks = current.tracks.filter((track) => track.filed);
+  const filed = filedTracks.length;
+  const first = filedTracks.find((track) => track.filedPath !== null)?.filedPath ?? undefined;
+  const folder =
+    current.libraryFolder ??
+    (first === undefined
+      ? "the release's library folder"
+      : first.slice(0, Math.max(first.lastIndexOf("/"), first.lastIndexOf("\\"))) || first);
+  const hunting = current.release.hunting
+    ? "\n\nThis release is hunting; it will download the tracks again."
+    : "";
+  const confirmed = window.confirm(
+    `Permanently delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}”?\n\n` +
+      `Folder: ${folder}\n\nThe files are unlinked and appended to library-deletes.tsv; there is no undo. ` +
+      `The tracks stay on the release, missing.${hunting}`,
+  );
+  if (confirmed) {
+    deleteFiles.mutate();
+  }
+};
+
+const searchTrack = (track: TrackRow) => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  void router.push({
+    name: "manual-search",
+    query: { artist: current.release.artist, track: track.title, run: "1" },
+  });
+};
+
+const searchRelease = () => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  void router.push({
+    name: "manual-search",
+    query: { artist: current.release.artist, title: current.release.title, run: "1" },
+  });
+};
+
 const details = computed(() => {
   const current = view.value;
   if (!current) {
@@ -420,7 +557,14 @@ const menuActionDefs: Record<MenuActionKey, Omit<ReleaseAction, "key" | "label">
   },
   anyway: { icon: "download", label: "Take anyway", run: takeAllAnyway },
   check: { icon: "check", label: "Check files", run: checkFiles },
+  manual: { icon: "search", label: "Manual search", run: searchRelease },
   repick: { icon: "search", run: openPicker },
+  "delete-files": {
+    icon: "trash",
+    label: "Delete library files",
+    danger: true,
+    run: confirmDeleteFiles,
+  },
   remove: { icon: "x-circle", label: "Remove from the app", danger: true, run: confirmRemove },
 };
 
@@ -505,6 +649,9 @@ const errors = computed(() =>
     cancel.error.value ? errorMessage(cancel.error.value) : undefined,
     queue.error.value ? errorMessage(queue.error.value) : undefined,
     remove.error.value ? errorMessage(remove.error.value) : undefined,
+    deleteFiledTrack.error.value ? errorMessage(deleteFiledTrack.error.value) : undefined,
+    removeRow.error.value ? errorMessage(removeRow.error.value) : undefined,
+    deleteFiles.error.value ? errorMessage(deleteFiles.error.value) : undefined,
   ].filter((message): message is string => message !== undefined),
 );
 </script>
@@ -517,7 +664,12 @@ const errors = computed(() =>
     :aria-busy="release.isPending.value"
   >
     <div class="back">
-      <UiButton variant="plain" size="sm" icon="chevron-left" @click="backToLibrary"
+      <UiButton
+        variant="plain"
+        size="sm"
+        icon="chevron-left"
+        class="max-shell:min-h-(--size-tap)"
+        @click="backToLibrary"
         >Back to Library</UiButton
       >
     </div>
@@ -550,6 +702,7 @@ const errors = computed(() =>
         :menu="menuActions"
         :discogs-url="view.discogsUrl ?? undefined"
         :library-folder="view.libraryFolder ?? undefined"
+        :can-reveal-folder="inShell()"
         @primary="runPrimary"
         @open-discogs="openOnDiscogs(view.discogsUrl ?? '')"
         @open-library="openLibraryFolder(view.libraryFolder ?? '')"
@@ -613,38 +766,24 @@ const errors = computed(() =>
           Nothing found. Try fewer words, or the artist's name on its own.
         </p>
         <ul v-else-if="alternatives.length > 0" class="alternatives" aria-label="Other releases">
-          <li v-for="match in alternatives" :key="match.discogs" class="alternative">
-            <span class="rec">
-              <span class="rec-title"
-                ><strong>{{ match.artist }}</strong> — {{ match.title }}</span
-              >
-              <span class="rec-meta">{{
-                [match.year, match.label, match.format].filter(Boolean).join(" · ")
-              }}</span>
-            </span>
-            <UiButton
-              v-if="view.discogsUrl"
-              size="sm"
-              :busy="repick.isPending.value"
-              :disabled="repick.isPending.value"
-              @click="repick.mutate(match.discogs)"
+          <li v-for="match in alternatives" :key="match.discogs">
+            <UiChoiceCard
+              :title="`${match.artist} — ${match.title}`"
+              :meta="[match.year, match.label, match.format].filter(Boolean).join(' · ') || undefined"
+              :disabled="repick.isPending.value || applyMetadata.isPending.value"
+              @select="view.discogsUrl ? repick.mutate(match.discogs) : applyMetadata.mutate(match.discogs)"
             >
-              This one
-            </UiButton>
-            <UiButton
-              v-else
-              size="sm"
-              :busy="applyMetadata.isPending.value"
-              :disabled="applyMetadata.isPending.value"
-              @click="applyMetadata.mutate(match.discogs)"
-            >
-              Use metadata
-            </UiButton>
+              <template #leading>
+                <UiCover :url="match.thumbUrl" size="sm" />
+              </template>
+            </UiChoiceCard>
           </li>
         </ul>
         <p v-if="repickError" role="alert">{{ repickError }}</p>
         <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
       </div>
+
+      <p v-if="deleteNote" class="note" role="status">{{ deleteNote }}</p>
 
       <ReleaseTracklist
         :view="view"
@@ -652,6 +791,19 @@ const errors = computed(() =>
         @download="downloadPick"
         @take-anyway="takeAnyway"
         @open-sources="openTrackSources"
+        @delete-from-library="confirmDeleteFiledTrack"
+        @remove-track="confirmRemoveRow"
+        @manual-search="searchTrack"
+      />
+
+      <ReleaseArtworkPanel
+        v-if="showArtworkPanel"
+        :release-id="releaseId"
+        :scan="artwork.data.value"
+        :loading="artwork.isPending.value && artwork.data.value === undefined"
+        :refetching="artwork.isFetching.value && artwork.data.value !== undefined"
+        :error="artworkError"
+        :discogs-cover-url="view.coverUrl ?? view.release.thumbUrl ?? undefined"
       />
 
       <HistorySection
@@ -745,39 +897,9 @@ const errors = computed(() =>
 
 .alternatives {
   display: grid;
-  gap: var(--space-2xs);
+  gap: var(--space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--font-size-callout);
-}
-
-.alternative {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding-block: var(--space-2xs);
-}
-
-.alternative + .alternative {
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.rec-title,
-.rec-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rec-meta {
-  color: var(--color-fg-3);
 }
 </style>

@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
- * Help: compact workflow strip, searchable FAQ, and centered About (version, diagnostics).
+ * Help: workflow strip, searchable FAQ, then About (version, diagnostics).
  */
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { engineStatusQuery } from "@/app/queries";
-import { commands } from "@/shared/ipc";
+import { appInfoQuery } from "@/app/queries";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
@@ -18,13 +17,7 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import { FAQ_CATEGORIES, FAQ_ENTRIES, WORKFLOW_STEPS, type FaqCategory } from "./help-content";
 
-const engine = useQuery(engineStatusQuery);
-
-const info = useQuery({
-  queryKey: ["app-info"] as const,
-  queryFn: () => commands.getAppInfo(),
-});
-
+const info = useQuery(appInfoQuery);
 const build = computed(() => info.data.value?.version);
 
 const selectedCategory = ref<FaqCategory>("all");
@@ -54,31 +47,16 @@ const filteredEntries = computed(() => {
     return haystack.includes(query);
   });
 });
-
-const isSearching = computed(() => searchText.value.trim() !== "");
 </script>
 
 <template>
   <section class="help" aria-labelledby="help-title">
-    <UiPageHeader title="Help & FAQ" title-id="help-title">
-      <template v-if="engine.data.value" #status>
-        {{ engine.data.value.detail }}
-      </template>
-    </UiPageHeader>
-
-    <aside class="meta" aria-label="About this app">
-      <img class="logo" src="/logo.png" alt="darksoulseek logo" width="56" height="56" />
-      <p class="name">darksoulseek</p>
-      <p v-if="build" class="build">Version {{ build }}</p>
-      <UiButton
-        size="sm"
-        variant="plain"
-        icon="activity"
-        @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
-      >
-        Run diagnostics
-      </UiButton>
-    </aside>
+    <UiPageHeader
+      eyebrow="Support"
+      title="Help & FAQ"
+      title-id="help-title"
+      description="How darksoulseek works, and the answers to the questions it raises."
+    />
 
     <section class="story" aria-labelledby="workflow-title">
       <h2 id="workflow-title">How darksoulseek works</h2>
@@ -131,7 +109,6 @@ const isSearching = computed(() => searchText.value.trim() !== "");
           :key="entry.id"
           :question="entry.question"
           :tag="selectedCategory === 'all' ? categoryLabel(entry.topic) : undefined"
-          :open="isSearching"
         >
           <p v-for="paragraph in entry.paragraphs" :key="paragraph">{{ paragraph }}</p>
           <ul v-if="entry.bullets">
@@ -162,6 +139,20 @@ const isSearching = computed(() => searchText.value.trim() !== "");
         </UiButton>
       </UiEmptyState>
     </section>
+
+    <aside class="meta" aria-label="About this app">
+      <img class="logo" src="/logo.png" alt="darksoulseek logo" width="56" height="56" />
+      <p class="name">darksoulseek</p>
+      <p v-if="build" class="build">Version {{ build }}</p>
+      <UiButton
+        size="sm"
+        variant="plain"
+        icon="activity"
+        @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
+      >
+        Run diagnostics
+      </UiButton>
+    </aside>
   </section>
 </template>
 
@@ -169,16 +160,19 @@ const isSearching = computed(() => searchText.value.trim() !== "");
 .help {
   --help-logo: 56px;
 
+  /* ponytail: 48px between major blocks; add --space-4xl if reused elsewhere */
+  --help-section-gap: 48px;
+
   display: grid;
-  gap: var(--space-xl);
+  gap: var(--help-section-gap);
   align-content: start;
 }
 
 .meta {
   display: grid;
   justify-items: center;
-  gap: var(--space-xs);
-  padding-block-end: var(--space-sm);
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
   text-align: center;
 }
 
@@ -207,7 +201,7 @@ const isSearching = computed(() => searchText.value.trim() !== "");
 
 .story {
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--space-lg);
   min-width: 0;
 }
 
@@ -223,25 +217,21 @@ const isSearching = computed(() => searchText.value.trim() !== "");
 .steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
+  gap: var(--space-lg);
   margin: 0;
   padding: 0;
   list-style: none;
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
 }
 
 .step-body {
   display: grid;
-  gap: var(--space-2xs);
+  gap: var(--space-sm);
   align-content: start;
   height: 100%;
-  padding: var(--space-md);
-}
-
-.step:not(:last-child) .step-body {
-  border-inline-end: var(--border-hairline) solid var(--color-hairline);
+  padding: var(--space-lg);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel);
 }
 
 .step-head {
@@ -277,17 +267,17 @@ const isSearching = computed(() => searchText.value.trim() !== "");
 .step-summary {
   margin: 0;
   color: var(--color-fg-2);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-body);
 }
 
 .step-cta {
-  padding-block-start: var(--space-2xs);
+  padding-block-start: var(--space-xs);
 }
 
 .faq {
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--space-lg);
   min-width: 0;
 }
 
@@ -295,7 +285,7 @@ const isSearching = computed(() => searchText.value.trim() !== "");
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm) var(--space-md);
+  gap: var(--space-md);
 }
 
 .search-input {
@@ -307,11 +297,8 @@ const isSearching = computed(() => searchText.value.trim() !== "");
 
 .topics {
   display: flex;
-  flex-wrap: nowrap;
-  gap: var(--space-xs);
-  overflow-x: auto;
-  padding-block-end: var(--space-2xs);
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 
 .topic-chip {
@@ -367,41 +354,19 @@ const isSearching = computed(() => searchText.value.trim() !== "");
   text-decoration-color: currentcolor;
 }
 
-@media (width <= 900px) {
-  .steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .step:nth-child(2) .step-body {
-    border-inline-end: none;
-  }
-
-  .step:not(:nth-child(2n)) .step-body {
-    border-inline-end: var(--border-hairline) solid var(--color-hairline);
-  }
-
-  .step:nth-child(-n + 2) .step-body {
-    border-block-end: var(--border-hairline) solid var(--color-hairline);
-  }
-}
-
-@media (width <= 560px) {
+@media (width < 56.25rem) {
   .steps {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .step .step-body {
-    border-inline-end: none;
-    border-block-end: var(--border-hairline) solid var(--color-hairline);
-  }
-
-  .step:last-child .step-body {
-    border-block-end: none;
   }
 
   .faq-head {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .topic-chip {
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
   }
 
   .search-input {

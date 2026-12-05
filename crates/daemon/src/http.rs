@@ -11,7 +11,9 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use axum::extract::{ConnectInfo, Request, State};
+use std::path::Path;
+
+use axum::extract::{ConnectInfo, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -136,8 +138,15 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
     let protected = generated_routes()
         .route("/api/get_app_info", post(app_info))
         .route("/api/lookup_soulseek", post(lookup))
+        .route("/api/library_maintenance", post(library_maintenance))
+        .route(
+            "/api/apply_library_maintenance",
+            post(apply_library_maintenance),
+        )
         .route("/api/logout", post(logout))
-        .route("/events", get(events));
+        .route("/api/change_credentials", post(change_credentials))
+        .route("/events", get(events))
+        .route("/library/audio", get(library_audio));
     axum::Router::new()
         .route("/healthz", get(healthz))
         .route("/auth/status", get(auth_status))
@@ -170,8 +179,8 @@ async fn security_headers(request: Request, next: Next) -> Response {
             // Covers are Discogs' own images (i.discogs.com); data: is the inline placeholder. `https:` alone would
             // let any origin serve an image into the page, so the host is named. Everything else stays same-origin.
             "default-src 'self'; img-src 'self' data: https://*.discogs.com; style-src 'self' 'unsafe-inline'; \
-             script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; \
-             form-action 'self'",
+             script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; media-src 'self'; \
+             frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
     response
@@ -179,6 +188,41 @@ async fn security_headers(request: Request, next: Next) -> Response {
 
 async fn no_command() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such command")
+}
+
+#[derive(Deserialize)]
+struct LibraryAudioQuery {
+    path: String,
+}
+
+fn audio_mime(path: &Path) -> &'static str {
+    let Some(ext) = path.extension().and_then(|extension| extension.to_str()) else {
+        return "application/octet-stream";
+    };
+    if ext == "mp3" {
+        "audio/mpeg"
+    } else if ext == "flac" {
+        "audio/flac"
+    } else if ext == "ogg" || ext == "oga" {
+        "audio/ogg"
+    } else if ext == "m4a" {
+        "audio/mp4"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+async fn library_audio(
+    State(ctx): State<Ctx>,
+    Query(query): Query<LibraryAudioQuery>,
+) -> Result<Response, ApiError> {
+    let path = dss_api::tools::resolve_library_audio_path(&ctx.api, &query.path)
+        .await
+        .map_err(ApiError::from)?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, audio_mime(&path))], bytes).into_response())
 }
 
 async fn healthz() -> Json<Health> {
@@ -293,6 +337,50 @@ async fn login(
     }
 }
 
+/// Signed-in credential change: the first-run `admin`/`admin` becomes the user's own name and password, and the
+/// Settings profile uses the same route later. The current password is required, every session is ended, and the
+/// caller is signed back in under the new account so the page does not bounce to the login form.
+async fn change_credentials(
+    State(ctx): State<Ctx>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let body = match decode(&body) {
+        Ok(body) => body,
+        Err(error) => return error.into_response(),
+    };
+    let current: String = match take(&body, "current_password") {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let username: String = match take(&body, "username") {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let password: String = match take(&body, "password") {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    match ctx.auth.verify_current(&current) {
+        Ok(true) => {}
+        Ok(false) => {
+            return ApiError::unauthorized("the current password is wrong").into_response();
+        }
+        Err(error) => return ApiError::internal(error.to_string()).into_response(),
+    }
+    if let Err(error) = ctx.auth.set_account(&username, &password) {
+        return ApiError::invalid(error.to_string()).into_response();
+    }
+    match ctx.auth.login(&username, &password) {
+        Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
+        Ok(_) => {
+            ApiError::internal("the account changed but could not be signed in").into_response()
+        }
+        Err(error) => ApiError::internal(error.to_string()).into_response(),
+    }
+}
+
 async fn logout(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
     if let Some(token) = session_token(&headers) {
         ctx.auth.logout(token);
@@ -307,7 +395,9 @@ async fn logout(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-/// Every `/api` route: a live session, and an origin that matches this host.
+/// Every `/api` route: a live session, and an origin that matches this host. While the account is still the deployed
+/// `admin`/`admin`, only the commands the setup screen needs are allowed: the app is unusable until the user chooses
+/// their own credentials, even if someone skips the UI and calls the API directly.
 async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -> Response {
     if !same_origin(&request) {
         return ApiError::new(
@@ -318,7 +408,22 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
         .into_response();
     }
     match session_token(request.headers()).filter(|token| ctx.auth.valid(token)) {
-        Some(_) => next.run(request).await,
+        Some(_) => {
+            let path = request.uri().path();
+            let setup_command = matches!(
+                path,
+                "/api/get_app_info" | "/api/logout" | "/api/change_credentials"
+            );
+            if ctx.auth.status().default_account && !setup_command {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "setup_required",
+                    "choose your own username and password first",
+                )
+                .into_response();
+            }
+            next.run(request).await
+        }
         None => ApiError::unauthorized("log in first").into_response(),
     }
 }
@@ -455,6 +560,54 @@ async fn lookup(
     Ok(Json(out))
 }
 
+/// One library maintenance scan. Progress ticks go out as `maintenance-progress` on the SSE stream.
+async fn library_maintenance(
+    State(ctx): State<Ctx>,
+    body: axum::body::Bytes,
+) -> Result<Json<dss_api::tools::MaintenanceDto>, ApiError> {
+    let body = decode(&body)?;
+    let events = ctx.events.clone();
+    let out =
+        dss_api::tools::library_maintenance(&ctx.api, take(&body, "release")?, move |progress| {
+            if let Ok(data) = serde_json::to_value(progress) {
+                events
+                    .send(events::Streamed {
+                        name: "maintenance-progress",
+                        data,
+                    })
+                    .ok();
+            }
+        })
+        .await?;
+    Ok(Json(out))
+}
+
+/// Bulk apply from a saved maintenance report. Progress ticks go out as `maintenance-progress` on the SSE stream.
+async fn apply_library_maintenance(
+    State(ctx): State<Ctx>,
+    body: axum::body::Bytes,
+) -> Result<Json<dss_api::tools::EnrichReportDto>, ApiError> {
+    let body = decode(&body)?;
+    let events = ctx.events.clone();
+    let out = dss_api::tools::apply_library_maintenance(
+        &ctx.api,
+        take(&body, "json_path")?,
+        take(&body, "options")?,
+        move |progress| {
+            if let Ok(data) = serde_json::to_value(progress) {
+                events
+                    .send(events::Streamed {
+                        name: "maintenance-progress",
+                        data,
+                    })
+                    .ok();
+            }
+        },
+    )
+    .await?;
+    Ok(Json(out))
+}
+
 /// The cleanup stop is synchronous: it flips a flag, so the running pass sees it at its next file.
 async fn cancel_cleanup(api: &DaemonApi) -> Result<(), CommandError> {
     dss_api::tools::cancel_cleanup(api);
@@ -535,10 +688,15 @@ commands! {
     "skip_release" => dss_api::release::skip_release, (release_id: u32),
     "unskip_release" => dss_api::release::unskip_release, (release_id: u32),
     "remove_release" => dss_api::release::remove_release, (release_id: u32),
+    "apply_discogs_cover_art" => dss_api::release::apply_discogs_cover_art, (release_id: u32),
+    "scan_release_artwork" => dss_api::release::scan_release_artwork, (release_id: u32),
+    "apply_on_disk_artwork_variant" => dss_api::release::apply_on_disk_artwork_variant, (release_id: u32, fingerprint: String),
     "download_best" => dss_api::release::download_best, (release_id: u32),
     "download_tracks" => dss_api::release::download_tracks, (release_id: u32, positions: Vec<String>),
     "download_picks" => dss_api::release::download_picks, (release_id: u32, picks: Vec<PickDto>, whole_release: bool),
     "search_track_now" => dss_api::release::search_track_now, (release_id: u32, position: String),
+    "set_track_wanted" => dss_api::release::set_track_wanted, (release_id: u32, position: String, wanted: bool),
+    "hunt_track" => dss_api::release::hunt_track, (release_id: u32, position: String),
     "cancel_transfers" => dss_api::release::cancel_transfers, (release_id: u32),
     "cancel_transfer" => dss_api::release::cancel_transfer, (release_id: u32, position: String),
     "get_handling" => dss_api::release::get_handling, (),
@@ -550,6 +708,7 @@ commands! {
     "list_library_reports" => dss_api::report::list_library_reports, (),
     "clear_library_reports" => dss_api::report::clear_library_reports, (),
     "save_report_copy" => dss_api::report::save_report_copy, (id: String, format: String, destination: String),
+    "read_library_report" => dss_api::report::read_library_report, (id: String, format: String),
     "get_settings" => dss_api::settings::get_settings, (),
     "save_folders" => dss_api::settings::save_folders, (folders: FoldersDto),
     "connect_discogs" => dss_api::settings::connect_discogs, (token: String),
@@ -558,16 +717,22 @@ commands! {
     "save_preferences" => dss_api::settings::save_preferences, (preferences: PreferencesDto),
     "save_auto_scope" => dss_api::settings::save_auto_scope, (scope: AutoScopeDto),
     "finish_onboarding" => dss_api::settings::finish_onboarding, (),
-    "library_maintenance" => dss_api::tools::library_maintenance, (release: Option<u32>),
-    "apply_library_maintenance" => dss_api::tools::apply_library_maintenance, (json_path: String),
+    "load_library_maintenance" => dss_api::tools::load_library_maintenance, (json_path: Option<String>),
     "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
     "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),
     "file_tracks" => dss_api::tools::file_tracks, (rows: Vec<BatchRowDto>),
+    "clear_stale_filed" => dss_api::tools::clear_stale_filed, (release: u32, position: String),
+    "drop_duplicate_copy" => dss_api::tools::drop_duplicate_copy, (release: u32, keeper_path: String, drop_path: String),
     "write_track_tags" => dss_api::tools::write_track_tags, (release: u32, position: String),
     "delete_untracked" => dss_api::tools::delete_untracked, (path: String),
+    "delete_filed_track" => dss_api::tools::delete_filed_track, (release: u32, position: String),
+    "remove_track" => dss_api::tools::remove_track, (release: u32, position: String),
+    "delete_release_files" => dss_api::tools::delete_release_files, (release: u32),
+    "read_library_path_log" => dss_api::tools::read_library_path_log, (kind: String),
     "check_tracklist" => dss_api::tools::check_tracklist, (release: u32),
     "refresh_tracklist" => dss_api::tools::refresh_tracklist, (release: u32),
     "file_local_file" => dss_api::tools::file_local_file, (release: u32, position: String, path: String),
+    "adopt_orphan_folder" => dss_api::tools::adopt_orphan_folder, (folder: String, discogs_release: u32, scope: dss_api::library::ScopeDto),
     "repoint_preview" => dss_api::tools::repoint_preview, (from: String),
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
     "cancel_cleanup" => cancel_cleanup, (),

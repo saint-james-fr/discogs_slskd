@@ -6,14 +6,19 @@ export type {
   BatchRowDto,
   CandidateDto,
   CatalogDto,
+  CoverArtOutcomeDto,
   CommandError,
   ConnectionDto,
   EngineStatusDto,
   EntryDto,
   DecadeDto,
+  DuplicateCopyDto,
+  DuplicateDto,
   FoldersDto,
   HealthDto,
   HealthRowDto,
+  MaintenanceApplyOptions,
+  MaintenanceProgress,
   JobFailureDto,
   JobGroupDto,
   JobsView,
@@ -27,8 +32,10 @@ export type {
   PlanDto,
   ListRequest,
   LookupDto,
+  ArtworkVariantDto,
   AutoView,
   HandlingRow,
+  ScanReleaseArtworkDto,
   PausedDto,
   ScheduleDto,
   NeedsYouView,
@@ -53,7 +60,8 @@ export type {
   TrackRow,
   TransferStateDto,
 } from "./bindings";
-export { openInBrowser, pickFolder, pickSavePath, revealInFileManager } from "./native";
+export { downloadTextFile, openInBrowser, pickFolder, pickSavePath, revealInFileManager } from "./native";
+export { inShell } from "./transport";
 
 /** What a failed command says, for showing next to the control that sent it. */
 export const errorMessage = (error: unknown): string => {

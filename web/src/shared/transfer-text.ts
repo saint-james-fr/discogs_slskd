@@ -43,6 +43,19 @@ const speedLabel = (bytesPerSecond: number | null | undefined): string | undefin
   return `${String(Math.round(bytesPerSecond / 1_000))} kB/s`;
 };
 
+/** How much of the file has arrived, when the source's size is still known. `null` means "working", not "0%". */
+export const transferProgress = (transfer: ActiveTransferDto): { value: number; max: number } | null => {
+  if (transfer.state.kind !== "in_progress") {
+    return null;
+  }
+  const max = transfer.expectedSize;
+  const bytes = transfer.state.bytes;
+  if (max === null || max <= 0 || bytes === null) {
+    return null;
+  }
+  return { value: Math.min(bytes, max), max };
+};
+
 export const transferLine = (transfer: ActiveTransferDto, nowMs = Date.now()): string => {
   const base = `${transfer.position} from ${transfer.peer} — ${transferStateLabel(transfer.state)}`;
   // Row 6.1: the speed while bytes are moving, and nothing when the transfer has no rate yet.

@@ -227,8 +227,27 @@ impl dss_runtime::Sink for WebviewSink {
     fn notice(&self, notice: CoreNotice) {
         let notice = match notice {
             // The webview refetches the release either way; its search activity is part of the row.
-            CoreNotice::ReleaseChanged(id) | CoreNotice::JobsChanged(id) => match ipc::ipc_id(id) {
-                Ok(release) => ipc::Notice::ReleaseChanged { release },
+            CoreNotice::ReleaseChanged {
+                release,
+                library_disk,
+            } => match ipc::ipc_id(release) {
+                Ok(release_id) => ipc::Notice::ReleaseChanged {
+                    release: release_id,
+                    library_disk,
+                },
+                Err(failure) => {
+                    error!(
+                        ?failure,
+                        "a release id does not fit the IPC id; refreshing everything"
+                    );
+                    ipc::Notice::InvalidateAll
+                }
+            },
+            CoreNotice::JobsChanged(id) => match ipc::ipc_id(id) {
+                Ok(release) => ipc::Notice::ReleaseChanged {
+                    release,
+                    library_disk: false,
+                },
                 Err(failure) => {
                     error!(
                         ?failure,

@@ -1,11 +1,13 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
-
-import { type EngineStatusDto, events } from "@/shared/ipc";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { manualState, resetManualState } from "@/features/manual/manual-store";
-import { engineReady, mockApp, page, renderApp, row } from "./testing";
+import { mockApp, page, renderApp, row } from "./testing";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 it("opens the library with ⌘1 by physical key, so it works on AZERTY too, and ignores key repeat", async () => {
   mockApp({ listReleases: () => page([row()]), getRelease: () => null });
@@ -29,79 +31,12 @@ it("returns to a list with its filters and sort, not a reset list", async () => 
 
   await router.push({ name: "help" });
   const rail = screen.getByRole("navigation", { name: "Main" });
-  await userEvent.click(within(rail).getByRole("link", { name: /Collection/ }));
+  await userEvent.click(within(rail).getByRole("link", { name: /^Collection/ }));
 
   await waitFor(() => {
     expect(router.currentRoute.value.name).toBe("library");
   });
   expect(router.currentRoute.value.query).toMatchObject({ genre: "House", sort: "year" });
-});
-
-it("turns the engine light orange while it connects and green once it is signed in", async () => {
-  let status: EngineStatusDto = {
-    ready: false,
-    severity: "pending",
-    detail: "Starting Soulseek…",
-    listenPort: 50300,
-  };
-  mockApp({ listReleases: () => page([row()]), getEngineStatus: () => status });
-  await renderApp("/library");
-
-  const starting = await screen.findByRole("link", { name: "Soulseek engine: Starting" });
-  // The first paint has no status yet; the core's own sentence arrives with the query.
-  await waitFor(() => {
-    expect(starting.getAttribute("title")).toBe("Starting Soulseek…");
-  });
-
-  status = engineReady;
-  await events.notice.emit({ kind: "engine_changed" });
-
-  const connected = await screen.findByRole("link", { name: "Soulseek engine: Connected" });
-  expect(connected.getAttribute("title")).toBe("Soulseek is connected and signed in.");
-});
-
-it("turns it red with the reason, over no page of its own", async () => {
-  mockApp({
-    listReleases: () => page([row()]),
-    getEngineStatus: () => ({
-      ready: false,
-      severity: "fail",
-      detail: "Port 50300 is already in use, so Soulseek cannot accept connections.",
-      listenPort: 50300,
-    }),
-  });
-  await renderApp("/library");
-
-  const offline = await screen.findByRole("link", { name: "Soulseek engine: Offline" });
-  expect(offline.getAttribute("title")).toContain("Port 50300 is already in use");
-  // Nothing sits over the page the reader is on: the list is whole and no alert is raised.
-  await screen.findByRole("heading", { name: "Collection" });
-  expect(screen.queryByRole("alert")).toBeNull();
-});
-
-it("turns it red when the status cannot be read", async () => {
-  mockApp({
-    listReleases: () => page([row()]),
-    getEngineStatus: () => {
-      throw new Error("store closed");
-    },
-  });
-  await renderApp("/library");
-
-  const offline = await screen.findByRole("link", { name: "Soulseek engine: Offline" });
-  expect(offline.getAttribute("title")).toBe("The app could not read the Soulseek status.");
-});
-
-it("opens the Soulseek settings from the engine light", async () => {
-  mockApp({ listReleases: () => page([row()]) });
-  const { router } = await renderApp("/library");
-
-  await userEvent.click(await screen.findByRole("link", { name: "Soulseek engine: Connected" }));
-
-  await waitFor(() => {
-    expect(router.currentRoute.value.name).toBe("settings");
-  });
-  expect(router.currentRoute.value.query).toMatchObject({ section: "soulseek" });
 });
 
 it("marks Active hunts and Manual search while work is running for them", async () => {
@@ -136,9 +71,10 @@ it("badges a dev run's store and library, and turns loud on the live ones", asyn
   const badge = await screen.findByText("DEV · store dev · library live");
   expect(badge.getAttribute("data-live")).toBe("true");
   expect(badge.getAttribute("title")).toBe("web run · /tmp/dev-store");
-  // At the top of the rail, above every destination.
+  // Brand and badge above every destination.
   const rail = screen.getByRole("navigation", { name: "Main" });
-  expect(rail.firstElementChild?.textContent).toContain("DEV · store dev · library live");
+  expect(within(rail).getByRole("link", { name: "darksoulseek — Collection" })).toBeTruthy();
+  expect(within(rail).getByText("DEV · store dev · library live")).toBe(badge);
 });
 
 it("shows no dev badge in the app the user launched", async () => {
@@ -146,4 +82,91 @@ it("shows no dev badge in the app the user launched", async () => {
   await renderApp("/library");
   await screen.findByRole("heading", { name: "Collection" });
   expect(screen.queryByText(/^DEV · /)).toBeNull();
+});
+
+it("opens the narrow navigation drawer, closes it on Escape and on a route change", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { router } = await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  const toggle = screen.getByRole("button", { name: "Open navigation" });
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+  await fireEvent.keyDown(window, { key: "Escape" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  await router.push({ name: "help" });
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+it("folds the narrow drawer to the page's branch, one accordion branch at a time", async () => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
+  );
+  mockApp({ listReleases: () => page([row()]) });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+  const rail = screen.getByRole("navigation", { name: "Main" });
+  const head = (name: string) => within(rail).getByRole("button", { name: new RegExp(`^${name}`) });
+
+  // The page's own branch is open; the idle ones are folded, so the drawer fits a phone.
+  expect(head("Library").getAttribute("aria-expanded")).toBe("true");
+  expect(head("Hunt").getAttribute("aria-expanded")).toBe("false");
+  expect(head("Needs you").getAttribute("aria-expanded")).toBe("false");
+  expect(within(rail).queryByRole("link", { name: /Active hunts/ })).toBeNull();
+
+  // Opening a second branch closes the first: the drawer never grows to fit two leaf lists at once.
+  await userEvent.click(head("Hunt"));
+  expect(head("Hunt").getAttribute("aria-expanded")).toBe("true");
+  expect(head("Library").getAttribute("aria-expanded")).toBe("false");
+  expect(within(rail).getByRole("link", { name: /Active hunts/ })).toBeTruthy();
+  expect(within(rail).queryByRole("link", { name: /^Collection/ })).toBeNull();
+
+  // The foot travels with the drawer, not after the leaves.
+  expect(within(rail).getByRole("link", { name: "Statistics" })).toBeTruthy();
+  expect(within(rail).getByRole("link", { name: "Help" })).toBeTruthy();
+  expect(within(rail).getByRole("link", { name: "Settings" })).toBeTruthy();
+});
+
+it("closes the drawer when the window grows past the shell breakpoint, releasing the page scroll lock", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  const toggle = screen.getByRole("button", { name: "Open navigation" });
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+  // jsdom has no matchMedia: stand in a desktop query for the resize the shell listens for.
+  const original = Object.getOwnPropertyDescriptor(window, "matchMedia");
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
+  });
+  try {
+    await fireEvent(window, new Event("resize"));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    if (original === undefined) {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    } else {
+      Object.defineProperty(window, "matchMedia", original);
+    }
+  }
 });

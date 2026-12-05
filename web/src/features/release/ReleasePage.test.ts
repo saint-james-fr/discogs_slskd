@@ -4,9 +4,99 @@ import { expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
-import { events, type ReleaseView, type TrackRow } from "@/shared/ipc";
+import { events, type ReleaseView, type ScanReleaseArtworkDto, type TrackRow } from "@/shared/ipc";
 
 import { a2Pick, plannedView, trackCells, view } from "./release-page-fixtures";
+
+it("scans on-disk artwork when tracks are filed even without a library folder path on the view", async () => {
+  const scanReleaseArtwork = vi.fn((): ScanReleaseArtworkDto => ({
+    variants: [
+      {
+        fingerprint: "a",
+        thumbBase64: "YQ==",
+        previewBase64: "YQ==",
+        mime: "image/jpeg",
+        width: 480,
+        height: 480,
+        sources: ["embedded"],
+        positions: ["A1"],
+      },
+    ],
+    scannedTracks: 1,
+    totalTracks: 1,
+    catalogCoverUrl: "https://i.discogs.com/cover.jpg",
+    settled: false,
+  }));
+  const filedNoFolder = {
+    ...plannedView,
+    libraryFolder: null,
+    tracks: plannedView.tracks.map((track, index) => ({ ...track, filed: index === 0 })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => filedNoFolder, scanReleaseArtwork });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  await waitFor(() => {
+    expect(scanReleaseArtwork).toHaveBeenCalledWith({ releaseId: 7 });
+  });
+  expect(await screen.findByText("Reading cover art from filed tracks…")).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.getByRole("heading", { name: "Discogs" })).toBeTruthy();
+  });
+});
+
+it("shows a short aligned message when on-disk art already matches Discogs", async () => {
+  const settledScan: ScanReleaseArtworkDto = {
+    variants: [
+      {
+        fingerprint: "abc",
+        thumbBase64: "YQ==",
+        previewBase64: "YQ==",
+        mime: "image/jpeg",
+        width: 480,
+        height: 480,
+        sources: ["embedded"] as const,
+        positions: ["A1"],
+      },
+    ],
+    scannedTracks: 1,
+    totalTracks: 1,
+    catalogCoverUrl: "https://i.discogs.com/cover.jpg",
+    settled: true,
+  };
+  const scanReleaseArtwork = vi.fn(() => settledScan);
+  const filed = {
+    ...plannedView,
+    libraryFolder: "/Music/Album",
+    tracks: plannedView.tracks.map((track, index) => ({ ...track, filed: index === 0 })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => filed, scanReleaseArtwork });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  await waitFor(() => {
+    expect(scanReleaseArtwork).toHaveBeenCalledWith({ releaseId: 7 });
+  });
+  await waitFor(() => {
+    expect(screen.getByText(/Filed tracks match the Discogs cover/)).toBeTruthy();
+  });
+  expect(screen.queryByRole("heading", { name: "Discogs" })).toBeNull();
+});
+
+it("does not scan on-disk artwork when nothing is filed yet", async () => {
+  const scanReleaseArtwork = vi.fn();
+  const nothingFiled = {
+    ...plannedView,
+    libraryFolder: null,
+    tracks: plannedView.tracks.map((track) => ({ ...track, filed: false })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => nothingFiled, scanReleaseArtwork });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  expect(scanReleaseArtwork).not.toHaveBeenCalled();
+  expect(screen.queryByRole("region", { name: "On-disk artwork" })).toBeNull();
+});
 
 it("shows the catalog entry and the tracklist with each track's state", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
@@ -22,6 +112,17 @@ it("shows the catalog entry and the tracklist with each track's state", async ()
     ["A2", "Corporeal", "FLAC 16/44", "Not in library"],
     ["B1", "Interlude", "—", "Not wanted"],
   ]);
+  expect(within(tracklist).getByRole("button", { name: "Hunt" })).toBeTruthy();
+});
+
+it("hunts an unticked track from the tracklist (want + hunt)", async () => {
+  const huntTrack = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, getRelease: () => plannedView, huntTrack });
+  await renderApp("/release/7");
+
+  const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  await userEvent.click(within(tracklist).getByRole("button", { name: "Hunt" }));
+  expect(huntTrack).toHaveBeenCalledWith({ releaseId: 7, position: "B1" });
 });
 
 it("says what a missing track's hunt and retry are doing, and offers Search now", async () => {
@@ -181,6 +282,7 @@ it("queues the plan's picks from the release page", async () => {
         peer: "vinyl-keeper",
         state: { kind: "requested" },
         bytesPerSecond: null,
+        expectedSize: null,
       },
     ],
   };
@@ -230,10 +332,43 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
   const timeline = await screen.findByRole("list", { name: "Activity" });
   const rows = within(timeline).getAllByRole("listitem");
   expect(rows).toHaveLength(2);
-  expect(rows[0]?.textContent).toContain("4 attempts");
-  expect(rows[0]?.textContent).toContain('searched "broadcast", 2 found');
-  expect(rows[1]?.textContent).toContain("hunting");
-  expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  expect(rows[0]?.textContent).toContain("hunting");
+  expect(rows[1]?.textContent).toContain("4 attempts");
+  expect(rows[1]?.textContent).toContain('searched "broadcast", 2 found');
+  expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
+});
+
+it("shows four recent activity rows and ten more on request", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      timeline: Array.from({ length: 25 }, (_unused, index) => ({
+        kind: "entry" as const,
+        at: 1_700_000_000_000 + index,
+        what: "hunt_started",
+        line: `event ${String(index + 1)}`,
+      })),
+    }),
+  });
+  await renderApp("/release/7");
+
+  const activity = await screen.findByRole("list", { name: "Activity" });
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(4);
+  expect(within(activity).getAllByRole("listitem")[0]?.textContent).toContain("event 1");
+
+  await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(14);
+
+  await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(24);
+
+  await userEvent.click(screen.getByRole("button", { name: "Show 1 more" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(25);
+  expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(4);
 });
 
 it("keeps a failed track's reason on the release after the Jobs list is cleared", async () => {

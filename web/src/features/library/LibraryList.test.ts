@@ -121,6 +121,33 @@ it("offers one action per row that matches its status", async () => {
   expect(downloadBest).toHaveBeenCalledWith({ releaseId: 2 });
 });
 
+it("acknowledges a download before it answers and puts the row back on a refusal", async () => {
+  let refuse: (error: unknown) => void = () => undefined;
+  const answer = new Promise<null>((_, reject) => {
+    refuse = reject;
+  });
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) =>
+      request.limit === 0
+        ? page([], 0)
+        : page([row({ id: 2, title: "Haha Sound", status: "candidates_found" })]),
+    downloadBest: () => answer,
+  });
+  await renderApp("/library");
+  await screen.findByRole("link", { name: /Haha Sound/ });
+  expect(rows()[0]?.pill).toBe("Sources found");
+
+  await userEvent.click(screen.getByRole("button", { name: "Download" }));
+  expect(rows()[0]?.pill).toBe("Downloading");
+  expect(rows()[0]?.action).toBe("");
+
+  refuse(new Error("nothing left to take"));
+
+  expect(await screen.findByText(/Could not download Broadcast — Haha Sound/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
+});
+
 it("unskips a skipped release instead of hunting it", async () => {
   const unskipRelease = vi.fn(() => null);
   const huntRelease = vi.fn(() => null);
@@ -341,6 +368,14 @@ it("pages through a long list", async () => {
   expect(offsets.at(-1)).toBe(100);
 });
 
+it("disables Clear filters when no filter is narrowing the list", async () => {
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  await renderApp("/library");
+
+  const clear = await screen.findByRole("button", { name: "Clear filters" });
+  expect(clear.hasAttribute("disabled")).toBe(true);
+});
+
 it("offers to clear filters that match nothing", async () => {
   mockApp({
     getSettings: () => onboarded,
@@ -464,10 +499,31 @@ it("shows when a release's search waits or runs", async () => {
   expect(rows().map((release) => [release.pill, release.detail])).toEqual([
     ["Hunting", "Search queued"],
     ["Hunting", "Searching Soulseek…"],
-    // The fixture's releases have three wanted tracks, so a hunted release with candidates also says how many
-    // are still missing — the line the list exists to show.
-    ["Sources found", "3 tracks still missing"],
+    // The counts are the bar's job now; a candidate row with no live search has nothing left to say in copy.
+    ["Sources found", ""],
   ]);
+});
+
+it("shows a hunted release's track progress as one labelled bar", async () => {
+  mockApp({
+    listReleases: () =>
+      page([
+        row({
+          id: 1,
+          title: "Tender Buttons",
+          status: "hunting",
+          hunting: true,
+          progress: { filed: 2, found: 4, downloading: 1, remaining: 2, unwanted: 1 },
+        }),
+      ]),
+  });
+  await renderApp("/library");
+
+  expect(
+    await screen.findByRole("img", {
+      name: "2 tracks filed, 4 tracks found, 1 track downloading, 2 tracks to find, 1 track not wanted",
+    }),
+  ).toBeTruthy();
 });
 
 it("does not offer a hunt-at-once action before a selection", async () => {

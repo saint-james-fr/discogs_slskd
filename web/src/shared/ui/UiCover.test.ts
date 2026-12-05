@@ -16,6 +16,16 @@ it("draws the art when there is a URL", () => {
   expect(container.querySelector(".placeholder")).toBeNull();
 });
 
+it("fills its box, so the art is cropped to the frame and not drawn at natural size", () => {
+  const { container } = render(UiCover, { props: { url: "https://img.discogs.com/a.jpg" } });
+
+  // An unsized <img> inside the clipped box shows only its top-left corner; the frame must scale and crop it.
+  const image = container.querySelector("img");
+  expect(image?.className).toContain("h-full");
+  expect(image?.className).toContain("w-full");
+  expect(image?.className).toContain("object-cover");
+});
+
 it("shows a disc placeholder when the release has no art", () => {
   const { container } = render(UiCover, { props: { url: null, alt: "Cover of Tender Buttons" } });
 

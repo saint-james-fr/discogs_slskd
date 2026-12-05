@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{History, Input, JobPayload, ReleaseId, Timestamp};
+use domain::{History, Input, JobPayload, ReleaseId, Timestamp, TrackOutcome};
 use dss_core::auto_hunt::{AutoFacts, AutoPass};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
@@ -37,6 +38,7 @@ use crate::timeline::Timeline;
 use tempfile::TempDir;
 
 type WorldExecutor = Recorded<Executor<FakeDiscogs, FakeSlskd>>;
+type FiledSignature = (Option<String>, BTreeSet<(String, String)>);
 
 /// 2026-01-01T00:00:00Z: scenarios start at a fixed instant so timelines are reproducible.
 const START: Timestamp = Timestamp(1_767_225_600_000);
@@ -294,7 +296,7 @@ impl World {
             format!("listed {name:?} as release {}", id.0),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(id, committed);
+        self.check_notices(id, committed, false);
         self.run_until_idle();
         id
     }
@@ -311,6 +313,7 @@ impl World {
         origin: Origin,
     ) -> Result<(), HandleError> {
         let label = format!("{input:?} on release {}", release.0);
+        let before_paths = self.filed_signature(release);
         let before = self.history_rows();
         let result = self
             .runtime
@@ -325,7 +328,8 @@ impl World {
             format!("{label} → {outcome}"),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(release, committed);
+        let library_disk = before_paths != self.filed_signature(release);
+        self.check_notices(release, committed, library_disk);
         result
     }
 
@@ -370,7 +374,7 @@ impl World {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
@@ -439,6 +443,11 @@ impl World {
         self.runtime.block_on(self.app.on_launch()).expect("launch");
         self.timeline.record(self.clock.now(), "app", "launched");
         self.run_until_idle()
+    }
+
+    /// Runs one async call against this world's app on its own runtime. User actions are sync; file work is async.
+    pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+        self.runtime.block_on(future)
     }
 
     /// The scenario clock's current instant.
@@ -625,6 +634,25 @@ impl World {
         })
     }
 
+    /// The parts of a release that live on disk (album folder and filed paths), for the notice oracle.
+    fn filed_signature(&self, release: ReleaseId) -> Option<FiledSignature> {
+        let detail: Option<ReleaseDetail> = self.read(move |conn| get_release(conn, release));
+        let detail = detail?;
+        Some((
+            detail.library_folder,
+            detail
+                .tracks
+                .iter()
+                .filter_map(|track| match &track.outcome {
+                    TrackOutcome::Filed { path, .. } => {
+                        Some((track.position.0.clone(), path.clone()))
+                    }
+                    TrackOutcome::Missing => None,
+                })
+                .collect(),
+        ))
+    }
+
     pub fn view(&self, release: ReleaseId) -> ReleaseDetail {
         self.read(move |conn| get_release(conn, release))
             .expect("the viewed release exists")
@@ -668,7 +696,7 @@ impl World {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
@@ -795,10 +823,18 @@ impl World {
         sent
     }
 
-    pub(crate) fn check_notices(&mut self, release: ReleaseId, committed: bool) {
+    pub(crate) fn check_notices(
+        &mut self,
+        release: ReleaseId,
+        committed: bool,
+        library_disk: bool,
+    ) {
         let sent = self.drain_notices();
         let expected = if committed {
-            vec![Notice::ReleaseChanged(release)]
+            vec![Notice::ReleaseChanged {
+                release,
+                library_disk,
+            }]
         } else {
             Vec::new()
         };
@@ -841,7 +877,7 @@ impl World {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged

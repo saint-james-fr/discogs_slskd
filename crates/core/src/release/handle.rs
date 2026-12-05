@@ -1,8 +1,9 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use domain::{
     Context, Decision, History, Input, ListedRelease, Rejected, Release, ReleaseId, Timestamp,
-    decide,
+    TrackOutcome, decide,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
@@ -32,6 +33,7 @@ pub(crate) struct Committed {
     pub(crate) release: ReleaseId,
     pub(crate) changed: bool,
     pub(crate) enqueued: bool,
+    pub(crate) library_disk: bool,
 }
 
 impl App {
@@ -54,7 +56,7 @@ impl App {
 
     /// A release on a Discogs collection or wantlist page: merged through `decide`, starting from
     /// `Release::empty` the first time. Tests only; the app lists through the sync job.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "testing"))]
     pub async fn list_release(
         &self,
         listed: ListedRelease,
@@ -97,6 +99,7 @@ impl App {
     /// as `handle`, in one transaction, and announced after commit.
     ///
     /// Files already filed stay on disk: this forgets the release, it does not touch the user's music.
+    /// Deletes release rows directly (no `decide`). Architecture review #8.4: route through `Input::RemoveRelease` later.
     pub async fn remove_release(&self, release: ReleaseId) -> Result<(), HandleError> {
         let announcer = self.announcer();
         self.writer()
@@ -106,6 +109,7 @@ impl App {
                     release,
                     changed: true,
                     enqueued: false,
+                    library_disk: false,
                 });
                 Ok(())
             })
@@ -177,9 +181,11 @@ fn write(
             release,
             changed: false,
             enqueued: false,
+            library_disk: false,
         });
     }
     let saved = decision.release != *before;
+    let library_disk = saved && library_disk_changed(before, &decision.release);
     if saved {
         save_release(conn, Some(before), &decision.release)?;
     }
@@ -202,7 +208,28 @@ fn write(
             || !decision.history.is_empty()
             || !decision.peer_signals.is_empty(),
         enqueued,
+        library_disk,
     })
+}
+
+fn library_disk_changed(before: &Release, after: &Release) -> bool {
+    if before.library_folder != after.library_folder {
+        return true;
+    }
+    filed_paths(before) != filed_paths(after)
+}
+
+fn filed_paths(release: &Release) -> BTreeSet<(String, String)> {
+    release
+        .tracks
+        .iter()
+        .filter_map(|track| {
+            let TrackOutcome::Filed { path, .. } = &track.outcome else {
+                return None;
+            };
+            Some((track.position.0.clone(), path.clone()))
+        })
+        .collect()
 }
 
 /// Deletes the aggregate and what hangs off it. Tracks, transfers, sources, facets and history cascade from
@@ -263,4 +290,55 @@ fn release_for_discogs(
         )
         .optional()?;
     Ok(id.map(ReleaseId))
+}
+
+#[cfg(test)]
+mod library_disk_tests {
+    use domain::{FileId, HuntState, Position, Release, ReleaseId, Timestamp, Track, TrackOutcome};
+
+    use super::{filed_paths, library_disk_changed};
+
+    fn track(position: &str, path: Option<&str>) -> Track {
+        Track {
+            position: Position::from(position),
+            title: position.into(),
+            duration: None,
+            wanted: true,
+            outcome: path.map_or(TrackOutcome::Missing, |file| TrackOutcome::Filed {
+                file: FileId(1),
+                path: file.into(),
+            }),
+            query_memory: None,
+            hunt: None,
+            retry: None,
+        }
+    }
+
+    #[test]
+    fn library_disk_false_for_hunt_only_change() {
+        let before = Release {
+            tracks: vec![track("A1", Some("/library/a1.flac"))],
+            ..Release::empty(ReleaseId(1))
+        };
+        let mut after = before.clone();
+        after.hunt = HuntState::Hunting {
+            since: Timestamp(1),
+        };
+        assert!(!library_disk_changed(&before, &after));
+    }
+
+    #[test]
+    fn library_disk_true_when_a_track_is_filed() {
+        let before = Release {
+            tracks: vec![track("A1", None)],
+            ..Release::empty(ReleaseId(1))
+        };
+        let after = Release {
+            tracks: vec![track("A1", Some("/library/a1.flac"))],
+            library_folder: Some("/album".into()),
+            ..before.clone()
+        };
+        assert!(library_disk_changed(&before, &after));
+        assert_ne!(filed_paths(&before), filed_paths(&after));
+    }
 }

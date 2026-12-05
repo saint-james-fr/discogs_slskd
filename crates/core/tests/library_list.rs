@@ -609,3 +609,32 @@ fn listing_stays_fast_with_fifty_thousand_releases() {
         assert!(took < budget, "{name} took {took:?}");
     }
 }
+
+/// The bar's buckets: the list ranks the kept sources for the same partition the release page shows.
+#[test]
+fn a_row_says_where_each_track_stands() {
+    let conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2", "A3", "A4"])
+        .filed("A1", FileId(1))
+        .unwanted("A2")
+        .transfer("t", "A3", "bob", TransferState::Requested)
+        .source("peer", &["A4"])
+        .hunting(Timestamp(1))
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+
+    let page = list_releases(&conn, &query()).unwrap();
+    let row = &page.rows[0];
+    assert_eq!(
+        row.progress,
+        domain::TrackProgress {
+            filed: 1,
+            found: 1,
+            downloading: 1,
+            remaining: 0,
+            unwanted: 1,
+        }
+    );
+}

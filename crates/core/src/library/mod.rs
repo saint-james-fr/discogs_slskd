@@ -1,5 +1,6 @@
 //! Library filesystem layout and safe names (P10). Filing jobs use these pure helpers; I/O lives behind fakes in tests.
 
+pub mod artwork;
 pub mod audit;
 pub mod cover;
 pub mod delete_log;
@@ -7,7 +8,9 @@ mod disk_guard;
 mod filing;
 mod fs;
 pub(crate) mod guard;
+pub mod health_scan;
 mod local_file;
+mod orphan_adopt;
 mod path;
 mod probe;
 pub mod rename_log;
@@ -29,6 +32,7 @@ pub use fs::{
     write_text_file,
 };
 pub use local_file::LocalFileError;
+pub use orphan_adopt::{OrphanAdoptError, OrphanAdoptOutcome};
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
     unique_file_name,

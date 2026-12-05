@@ -3,5 +3,5 @@
   "entry": ["src/audit.ts"],
   "project": ["src/**/*.{ts,vue}"],
   "ignore": ["src/shared/ipc/bindings.ts"],
-  "ignoreDependencies": ["@tauri-apps/cli"]
+  "ignoreDependencies": ["@tauri-apps/cli", "tailwindcss"]
 }

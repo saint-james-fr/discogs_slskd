@@ -1,5 +1,5 @@
 #![cfg_attr(
-    not(debug_assertions),
+    not(any(debug_assertions, feature = "testing")),
     expect(
         unreachable_pub,
         reason = "pub so `dss_core::testing` can re-export it"
@@ -75,6 +75,25 @@ pub fn enqueue(
         )
         .optional()?;
     Ok(id.map(JobId))
+}
+
+/// Transfers whose request job is queued or running. Their release already shows them `Requested`, but slskd has
+/// not seen them yet: the transfer monitor must not count that as a transfer slskd forgot.
+pub(crate) fn pending_request_transfers(
+    conn: &Connection,
+) -> Result<std::collections::HashSet<(domain::TransferId, domain::PeerName)>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT payload FROM jobs WHERE kind = 'request_transfers' AND state IN ('queued', 'running')",
+    )?;
+    let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+    let mut pending = std::collections::HashSet::new();
+    for payload in rows {
+        let payload: JobPayload = serde_json::from_str(&payload?)?;
+        if let JobPayload::RequestTransfers { transfer, peer, .. } = payload {
+            pending.insert((transfer, peer));
+        }
+    }
+    Ok(pending)
 }
 
 /// Removes a queued copy of the job. A running copy finishes; `decide` ignores a result nobody waits for any more.

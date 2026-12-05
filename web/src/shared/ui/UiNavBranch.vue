@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import type { IconName } from "./icons";
@@ -18,21 +18,23 @@ export type NavLeaf = {
   live?: boolean;
 };
 
-defineProps<{
+const props = defineProps<{
   label: string;
   icon: IconName;
-  /** Every branch is open on first render: collapsing it is a choice, so the default is not to hide anything. */
   leaves: readonly NavLeaf[];
   /** A page inside this branch is open, including one that is not a leaf of it (a release is in the Library). */
   current?: boolean;
+  /**
+   * Whether the leaves show. The shell owns this because the narrow drawer is an accordion (one branch at a time)
+   * while the desktop rail keeps every branch open; both are one state, decided in one place.
+   */
+  expanded: boolean;
 }>();
 
-/**
- * Open state is the shell's, not the branch's: the rail rebuilds the branch on every route change, and a `ref` inside
- * the branch would spring back open each time. Remembered for the session, which is all a disclosure needs.
- */
-const open = ref(true);
-watch(open, () => undefined);
+const emit = defineEmits<{ toggle: [] }>();
+
+/** A closed branch still says how much work is inside it. */
+const totalCount = computed(() => props.leaves.reduce((sum, leaf) => sum + (leaf.count ?? 0), 0));
 </script>
 
 <template>
@@ -40,17 +42,18 @@ watch(open, () => undefined);
     <button
       type="button"
       class="head"
-      :aria-expanded="open"
+      :aria-expanded="expanded"
       :data-current="current ? 'true' : undefined"
-      @click="open = !open"
+      @click="emit('toggle')"
     >
       <span class="glyph"><UiIcon :name="icon" /></span>
       <span class="label">{{ label }}</span>
-      <UiIcon class="chevron" :name="open ? 'chevron-down' : 'chevron-right'" size="sm" />
+      <UiCount v-if="!expanded && totalCount > 0" :value="totalCount" />
+      <UiIcon class="chevron" :name="expanded ? 'chevron-down' : 'chevron-right'" size="sm" />
     </button>
     <!-- Links, not a list: a nav's destinations are links, and list semantics here would put a second "list" on every
          page for no reader's benefit. -->
-    <div v-show="open" class="leaves">
+    <div v-show="expanded" class="leaves">
       <RouterLink v-for="leaf in leaves" :key="leaf.label" class="leaf" :to="leaf.to">
         <span class="leaf-label">{{ leaf.label }}</span>
         <span v-if="leaf.note" class="leaf-note">{{ leaf.note }}</span>
@@ -120,7 +123,9 @@ watch(open, () => undefined);
   display: grid;
   gap: var(--space-2xs);
   margin: 0;
-  padding: 0 0 0 var(--space-lg);
+
+  /* The branch label starts after its glyph; children line up with that text, not the glyph. */
+  padding: 0 0 0 calc(var(--space-md) + var(--space-lg));
   list-style: none;
 }
 
@@ -181,6 +186,14 @@ watch(open, () => undefined);
 @media (prefers-reduced-motion: reduce) {
   .live {
     animation: none;
+  }
+}
+
+/* Touch: the branch head and every leaf are full row targets in the drawer. */
+@media (width < 56.25rem) {
+  .head,
+  .leaf {
+    min-height: var(--size-tap);
   }
 }
 </style>

@@ -87,6 +87,19 @@ pub enum Input {
         position: Position,
         path: String,
     },
+    /// The store still points at a path that is gone or unusable; the track goes back to missing.
+    ClearStaleFile {
+        position: Position,
+    },
+    /// The user removed this row from the release. The caller owns any file work; `file` says whether it deleted one.
+    RemoveTrack {
+        position: Position,
+        file: bool,
+    },
+    /// The user deleted the filed copies of these tracks. The caller did the file work; this clears the filings.
+    FiledFilesDeleted {
+        positions: Vec<Position>,
+    },
     /// A file already on disk (the folder held it, the index did not) is this track: no transfer involved.
     LocalFileFiled {
         position: Position,

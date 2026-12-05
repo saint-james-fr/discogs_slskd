@@ -1,14 +1,16 @@
 //! Queueing downloads from ranked sources and reacting to transfer observations (M3-U1).
 
-use std::time::Duration;
-
 use std::collections::HashSet;
+
+mod signal;
+
+use signal::{marks_source_rejected, peer_signals_for_failure};
 
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
-use crate::peer::{PeerFilters, PeerSignal};
-use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
+use crate::peer::PeerFilters;
+use crate::release::{Release, TrackOutcome, Transfer, TransferState};
 use crate::search::{RankRules, rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, TransferId};
@@ -61,6 +63,39 @@ pub struct GapPlan {
     pub picks: Vec<PlanPick>,
     pub left_out: Vec<LeftOut>,
     pub total_bytes: u64,
+}
+
+/// How the gap plan treats one track on the release page (wanted and not filed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanTrackAvailability {
+    Pick,
+    BelowFloor,
+    NoSource,
+}
+
+/// `None` when the track is filed, not wanted, or not part of the plan.
+pub fn plan_track_availability(
+    track: &crate::release::Track,
+    plan: &GapPlan,
+) -> Option<PlanTrackAvailability> {
+    if !track.wanted || track.outcome.is_filed() {
+        return None;
+    }
+    if plan
+        .picks
+        .iter()
+        .any(|pick| pick.position == track.position)
+    {
+        return Some(PlanTrackAvailability::Pick);
+    }
+    let left = plan
+        .left_out
+        .iter()
+        .find(|left| left.position == track.position)?;
+    Some(match left.reason {
+        LeftOutReason::BelowFloor => PlanTrackAvailability::BelowFloor,
+        LeftOutReason::NoSource => PlanTrackAvailability::NoSource,
+    })
 }
 
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
@@ -521,42 +556,24 @@ fn source_holds_file(
     position: &Position,
     path: &str,
 ) -> bool {
-    remote_path_for(release, ctx, peer, position).is_ok_and(|expected| expected == path)
-}
-
-fn marks_source_rejected(reason: FailureReason) -> bool {
-    reason.should_failover()
-        && !matches!(
-            reason,
-            FailureReason::PeerOffline | FailureReason::PeerRefusedNonSharer
-        )
-}
-
-fn peer_signals_for_failure(
-    reason: FailureReason,
-    peer: &PeerName,
-    ctx: &Context,
-) -> Vec<PeerSignal> {
-    match reason {
-        FailureReason::PeerOffline => vec![PeerSignal::OfflineSkip {
-            peer: peer.clone(),
-            window_ms: ctx.offline_skip_window_ms,
-        }],
-        FailureReason::PeerRefusedNonSharer => vec![PeerSignal::NonSharerRefusal {
-            peer: peer.clone(),
-            until: ctx
-                .now
-                .plus(Duration::from_millis(ctx.non_sharer_memory_ms)),
-        }],
-        // S7: the peer let the queue wait run out. Remembered so it ranks lower next time (row 9.2's ladder feeds it).
-        FailureReason::QueueTimeout => vec![PeerSignal::QueueExpired { peer: peer.clone() }],
-        FailureReason::PeerRefused
-        | FailureReason::Stalled
-        | FailureReason::TransferLost
-        | FailureReason::SizeCheckFailed
-        | FailureReason::LibraryWrite
-        | FailureReason::EngineUnreachable => Vec::new(),
+    let Ok(track_index) = track_index(release, position) else {
+        return false;
+    };
+    for ranked in rank_sources(release, ctx.ranking, &ctx.peers) {
+        if ranked.source.peer != *peer {
+            continue;
+        }
+        let Some(file_index) = ranked.tracks.get(track_index).copied().flatten() else {
+            continue;
+        };
+        let Some(file) = ranked.source.files.get(file_index) else {
+            continue;
+        };
+        if file.path == path {
+            return true;
+        }
     }
+    false
 }
 
 /// slskd or the monitor reported a new transfer state.
@@ -588,6 +605,7 @@ pub(crate) fn transfer_observed(
     };
     let mut next = release.clone();
     let mut jobs = Vec::new();
+    let mut withdraw = Vec::new();
     let mut history = Vec::new();
     let mut peer_signals = Vec::new();
 
@@ -685,6 +703,15 @@ pub(crate) fn transfer_observed(
         } else {
             recorded
         };
+        // A failover reuses the transfer id, so a filing job queued for an earlier source may still be waiting with
+        // that source's path. Replace it: the dedupe key is the transfer, and leaving the old job in place would
+        // swallow this completion and file nothing.
+        withdraw.push(JobPayload::FileTrack {
+            release: release.id,
+            transfer: transfer_id.clone(),
+            position: position.clone(),
+            remote_path: String::new(),
+        });
         jobs.push(JobPayload::FileTrack {
             release: release.id,
             transfer: transfer_id.clone(),
@@ -702,7 +729,7 @@ pub(crate) fn transfer_observed(
     Ok(Decision {
         release: next,
         jobs,
-        withdraw: Vec::new(),
+        withdraw,
         peer_signals,
         history,
     })
@@ -766,6 +793,35 @@ pub(crate) fn cancel_transfer(
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::TransfersCancelled],
+    })
+}
+
+/// The user cleared a filed path that is missing or unusable on disk.
+pub(crate) fn clear_stale_file(
+    release: &Release,
+    position: &Position,
+) -> Result<Decision, Rejected> {
+    let Some(track) = release.track(position) else {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    };
+    if !track.outcome.is_filed() {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    }
+    let mut next = release.clone();
+    for track in &mut next.tracks {
+        if track.position == *position {
+            track.outcome = TrackOutcome::Missing;
+            break;
+        }
+    }
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::StaleFileCleared {
+            position: position.clone(),
+        }],
     })
 }
 
@@ -839,7 +895,10 @@ fn filed(
     if next.library_folder.is_none() {
         next.library_folder = Some(album_folder.to_owned());
     }
-    let jobs = if next.wanted_missing().next().is_none() && next.library_folder.is_some() {
+    // The folder just gained a file and can carry its cover now. Waiting for the last wanted track left an album
+    // stuck behind one missing track without art indefinitely; a folder pass is idempotent, so it runs on every
+    // filing and covers each file as it lands. A job, not a write here: the cover fetches an image and runs ffmpeg.
+    let jobs = if next.library_folder.is_some() {
         vec![JobPayload::CoverArt {
             release: release.id,
         }]
@@ -897,9 +956,9 @@ pub(crate) fn track_filed(
         next.library_folder = Some(album_folder.to_owned());
     }
 
-    // The last track just landed: the folder can now carry its cover. A job, not a write here, because the cover
-    // fetches an image and runs ffmpeg.
-    let jobs = if next.wanted_missing().next().is_none() && next.library_folder.is_some() {
+    // The folder can carry its cover as soon as it holds this file: no waiting for the album to complete, or one
+    // stalled track leaves the folder artless for as long as the retry takes. The pass is idempotent.
+    let jobs = if next.library_folder.is_some() {
         vec![JobPayload::CoverArt {
             release: release.id,
         }]

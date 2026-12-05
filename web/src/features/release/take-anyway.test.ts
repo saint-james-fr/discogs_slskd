@@ -10,10 +10,12 @@ const track = (position: string, overrides: Partial<TrackRow> = {}): TrackRow =>
   durationSeconds: null,
   wanted: true,
   filed: false,
+  filedPath: null,
   huntMisses: null,
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
+  planAvailability: null,
   ...overrides,
 });
 

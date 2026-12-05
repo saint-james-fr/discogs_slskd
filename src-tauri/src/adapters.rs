@@ -79,23 +79,37 @@ pub(crate) async fn run(
     run_engine(app, host, HttpConnect, &engine, cancel).await;
 }
 
-/// A dev build runs the slskd from `just fetch-slskd` into `dist/`; a packaged one carries its own sidecar.
+/// A dev build runs the slskd from `just fetch-slskd` into `dist/`; a packaged one carries its own sidecar at
+/// `<resource dir>/slskd/slskd[.exe]`, which `scripts/stage-sidecar.sh` puts there before `tauri build`.
 fn slskd_binary(handle: &AppHandle) -> PathBuf {
+    let name = if cfg!(windows) { "slskd.exe" } else { "slskd" };
     if cfg!(debug_assertions) {
-        let target = if cfg!(target_arch = "aarch64") {
-            "darwin-arm64"
+        let target = if cfg!(target_os = "windows") {
+            if cfg!(target_arch = "aarch64") {
+                "win32-arm64"
+            } else {
+                "win32-x64"
+            }
+        } else if cfg!(target_os = "macos") {
+            if cfg!(target_arch = "aarch64") {
+                "darwin-arm64"
+            } else {
+                "darwin-x64"
+            }
         } else {
-            "darwin-x64"
+            "linux-x64"
         };
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../dist")
-            .join(format!("slskd-{target}/slskd"))
+            .join(format!("slskd-{target}"))
+            .join(name)
     } else {
         handle
             .path()
             .resource_dir()
             .unwrap_or_default()
-            .join("slskd/slskd")
+            .join("slskd")
+            .join(name)
     }
 }
 

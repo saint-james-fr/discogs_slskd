@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { useRoute } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ActiveTransferDto, type ListRequest } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
-import { transferLine } from "@/shared/transfer-text";
+import { transferLine, transferProgress } from "@/shared/transfer-text";
 
 import {
   inTab,
@@ -99,11 +101,19 @@ const tabItems = computed((): TabItem[] =>
 
 const empty = computed(() => tabEmpty[activeTab.value]);
 const loading = computed(() => page.isPending.value || (rows.value.length > 0 && details.isPending.value));
+
+/** The shared row: cover, the record and the transfer reason, then the one action. */
+const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
-  <section class="transfers" aria-labelledby="transfers-title" :aria-busy="loading">
-    <UiPageHeader title="Transfers" title-id="transfers-title" />
+  <section class="transfers grid gap-lg" aria-labelledby="transfers-title" :aria-busy="loading">
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Transfers"
+      title-id="transfers-title"
+      description="What is moving, and what is waiting at a peer."
+    />
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
     <UiSkeleton v-if="loading" shape="text" :lines="4" />
     <UiEmptyState
@@ -114,87 +124,41 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
       role="alert"
     />
     <UiEmptyState v-else-if="shown.length === 0" icon="download" :title="empty.title" :body="empty.body" />
-    <ul v-else class="list">
+    <ul v-else class="list m-0 grid list-none divide-y divide-line p-0">
       <li v-for="line in shown" :key="`${String(line.row.id)}-${line.transfer.position}`">
-        <RouterLink class="rec" :to="{ name: 'release', params: { id: line.row.id } }">
-          <span class="rec-title"
-            ><strong>{{ line.row.artist }}</strong> — {{ line.row.title }}</span
-          >
-          <span class="rec-meta">{{ transferLine(line.transfer) }}</span>
-        </RouterLink>
-        <span class="act">
-          <RouterLink class="open" :to="{ name: 'release', params: { id: line.row.id } }">Open</RouterLink>
-          <UiButton
-            size="sm"
-            variant="plain"
-            :disabled="cancel.isPending.value"
-            @click.prevent.stop="cancel.mutate(line)"
-            >Cancel</UiButton
-          >
-        </span>
+        <UiListRow
+          :to="{ name: 'release', params: { id: line.row.id } }"
+          :thumb-url="line.row.thumbUrl"
+          :artist="line.row.artist"
+          :title="line.row.title"
+          reveal-action
+          :class="rowGrid"
+        >
+          <template #meta>
+            <span class="flex min-w-0 items-center gap-md max-shell:flex-wrap">
+              <span class="min-w-0 truncate">{{ transferLine(line.transfer) }}</span>
+              <UiProgress
+                variant="bar"
+                class="w-[120px] shrink-0 max-shell:w-full"
+                :label="`${line.transfer.position} from ${line.transfer.peer}`"
+                :value="transferProgress(line.transfer)?.value"
+                :max="transferProgress(line.transfer)?.max"
+              />
+            </span>
+          </template>
+          <template #trailing>
+            <UiButton
+              size="sm"
+              variant="plain"
+              class="max-shell:min-h-(--size-tap)"
+              :disabled="cancel.isPending.value"
+              @click.prevent.stop="cancel.mutate(line)"
+              >Cancel</UiButton
+            >
+          </template>
+        </UiListRow>
       </li>
     </ul>
     <p v-if="cancel.error.value" role="alert">{{ errorMessage(cancel.error.value) }}</p>
   </section>
 </template>
-
-<style scoped>
-.transfers {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-md);
-  min-height: var(--size-row);
-  padding-block: var(--space-xs);
-}
-
-.list li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-.rec-title,
-.rec-meta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rec-meta {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
-.act {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-sm);
-}
-
-.open {
-  color: var(--color-accent);
-  font-size: var(--font-size-callout);
-  text-decoration: none;
-}
-</style>

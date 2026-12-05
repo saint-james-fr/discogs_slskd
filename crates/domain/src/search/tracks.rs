@@ -2,7 +2,7 @@
 //! mapped onto the tracklist (coverage).
 
 use super::folders::base_name;
-use super::text::normalize_for_match;
+use super::text::{fold, normalize_for_match};
 
 /// A peer note after the title ("Title (Live)", "Title 1995 remaster") is at most this many words; a longer
 /// tail is the next track, as when the album title sits in front of every file name.
@@ -201,14 +201,17 @@ pub fn cover_tracklist(titles: &[&str], paths: &[&str]) -> Vec<Option<usize>> {
     chosen
 }
 
-/// A file's name without folder, extension and leading track number, normalized.
+/// A file's name without folder, extension and leading track number, folded.
+///
+/// Uses [`fold`], not [`normalize_for_match`]: a path often embeds `Artist feat. X - Title`, and dropping the
+/// featured clause would leave only the artist word ("h2o") and falsely pair every remix of the same release.
 fn file_key(path: &str) -> String {
     let name = base_name(path);
     let stem = match name.rsplit_once('.') {
         Some((stem, extension)) if !extension.is_empty() => stem,
         _ => name,
     };
-    normalize_for_match(strip_track_number(stem))
+    fold(strip_track_number(stem))
 }
 
 /// "01 - ", "1. ", "03_": up to three digits, then separators. Four digits are a title ("1999").

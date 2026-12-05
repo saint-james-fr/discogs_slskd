@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -111,7 +111,7 @@ it("shows the answer as a folder with its format and a Download, not an internal
   const results = await screen.findByRole("list", { name: "Soulseek results" });
   expect(within(results).getByText("Tender Buttons")).toBeTruthy();
   expect(within(results).getByText("FLAC")).toBeTruthy();
-  expect(within(results).getByRole("button", { name: "Download" })).toBeTruthy();
+  expect(within(results).getByRole("button", { name: /^Download/ })).toBeTruthy();
 
   // The vocabulary and the noise the report called out.
   expect(within(results).queryByRole("button", { name: "This one" })).toBeNull();
@@ -204,11 +204,11 @@ it("downloads a whole folder and lets another start while the first is still sta
   if (firstRow === undefined || secondRow === undefined) {
     throw new Error("expected two folder rows");
   }
-  await userEvent.click(within(firstRow).getByRole("button", { name: "Download" }));
+  await userEvent.click(within(firstRow).getByRole("button", { name: /^Download/ }));
 
   expect(within(firstRow).getByRole("button", { name: "Starting" })).toBeTruthy();
   // The first click must not lock the page: a second folder is still downloadable.
-  const next = within(secondRow).getByRole("button", { name: "Download" });
+  const next = within(secondRow).getByRole("button", { name: /^Download/ });
   expect(next.hasAttribute("disabled")).toBe(false);
   await userEvent.click(next);
   expect(downloadSuggestion).toHaveBeenCalledTimes(2);
@@ -398,8 +398,37 @@ it("shows the reason a folder was refused, not a bare failure", async () => {
   await search();
 
   const results = await screen.findByRole("list", { name: "Soulseek results" });
-  await userEvent.click(within(results).getByRole("button", { name: "Download" }));
+  await userEvent.click(within(results).getByRole("button", { name: /^Download/ }));
 
   const note = await within(results).findByRole("alert");
   expect(note.textContent).toContain("the length is more than 5 s off");
+});
+
+it("runs a row's manual search on arrival and drops the query", async () => {
+  const lookupSoulseek = vi.fn(() => lookup());
+  mockApp({ lookupSoulseek });
+  const { router } = await renderApp("/search?artist=Broadcast&track=Paper%20Girl&run=1");
+
+  await waitFor(() => {
+    expect(lookupSoulseek).toHaveBeenCalledWith({
+      requestId: expect.any(String) as string,
+      artist: "Broadcast",
+      title: "",
+      track: "Paper Girl",
+      discogsRelease: null,
+    });
+  });
+  await waitFor(() => {
+    expect(router.currentRoute.value.fullPath).toBe("/search");
+  });
+});
+
+it("fills the fields from a link without running unless asked", async () => {
+  const lookupSoulseek = vi.fn(() => lookup());
+  mockApp({ lookupSoulseek });
+  await renderApp("/search?artist=Broadcast&track=Paper%20Girl");
+
+  const artist = await screen.findByRole<HTMLInputElement>("textbox", { name: "Artist" });
+  expect(artist.value).toBe("Broadcast");
+  expect(lookupSoulseek).not.toHaveBeenCalled();
 });

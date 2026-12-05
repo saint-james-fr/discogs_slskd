@@ -3,6 +3,7 @@ resolver = "3"
 members = ["crates/api", "crates/domain", "crates/core", "crates/daemon", "crates/runtime", "crates/testkit", "src-tauri"]
 
 [workspace.package]
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -19,6 +20,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 lofty = "0.25"
 serde_json = "1"
 tokio = { version = "1.54", features = ["rt", "sync", "macros", "time"] }
+futures-util = "0.3"
 tokio-util = "0.7"
 tracing = "0.1"
 proptest = "1"

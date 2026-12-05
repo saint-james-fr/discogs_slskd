@@ -1,14 +1,19 @@
 [package]
 name = "dss-core"
-version = "0.5.3"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[features]
+# Opens `dss_core::testing` to release-mode benches (`just verify-release`). Off for every shipped build.
+testing = ["domain/testing"]
 
 [dependencies]
 domain.workspace = true
 fs2 = "0.4"
 getrandom = "0.3"
+futures-util.workspace = true
 lofty.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 rusqlite.workspace = true
@@ -20,6 +25,10 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
 tracing.workspace = true
+
+# The bundled slskd's Windows watchdog: a kill-on-close job object (no shell, no process groups).
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
 
 [dev-dependencies]
 dss-testkit.workspace = true

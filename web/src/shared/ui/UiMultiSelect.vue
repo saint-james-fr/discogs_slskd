@@ -153,7 +153,12 @@ const onKeydown = (event: KeyboardEvent) => {
 <template>
   <div ref="field" class="field" :data-size="size">
     <label :for="inputId" class="label">{{ label }}</label>
-    <div class="control" :data-open="open ? 'true' : undefined" @click="openList">
+    <div
+      class="control"
+      :data-open="open ? 'true' : undefined"
+      :data-active="model.length > 0 ? 'true' : undefined"
+      @click="openList"
+    >
       <span v-for="value in model" :key="value" class="chip">
         <span class="chip-label">{{ labelOf(value) }}</span>
         <button
@@ -243,6 +248,11 @@ const onKeydown = (event: KeyboardEvent) => {
 
 .field[data-size="sm"] .control {
   min-height: var(--size-control-sm);
+}
+
+.control[data-active] {
+  border-color: var(--color-accent-line);
+  background-color: var(--color-accent-soft);
 }
 
 .control[data-open] {
@@ -399,5 +409,25 @@ const onKeydown = (event: KeyboardEvent) => {
 
 .clear:hover {
   text-decoration: underline;
+}
+
+@media (width < 56.25rem) {
+  .control,
+  .field[data-size="sm"] .control {
+    min-height: var(--size-tap);
+  }
+
+  .popover {
+    max-height: min(50dvh, 18rem);
+  }
+
+  .option {
+    min-height: var(--size-tap);
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .footer .clear {
+    min-height: var(--size-tap);
+  }
 }
 </style>

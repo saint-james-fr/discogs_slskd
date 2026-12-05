@@ -33,6 +33,57 @@ async fn reports_dir(paths: &Paths) -> Result<PathBuf, CommandError> {
     Ok(dir)
 }
 
+/// Accepts only `maintenance-<ms>.json` under the data reports directory.
+pub(crate) async fn resolve_maintenance_json_path<D, S, C>(
+    api: &Api<D, S, C>,
+    json_path: &str,
+) -> Result<PathBuf, CommandError> {
+    let dir = reports_dir(&api.paths).await?;
+    let given = PathBuf::from(json_path);
+    let file_name =
+        given
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(CommandError::Invalid {
+                message: "maintenance report path has no file name".into(),
+            })?;
+    maintenance_json_basename(file_name)?;
+    let resolved = dir.join(file_name);
+    if !tokio::fs::try_exists(&resolved).await.unwrap_or(false) {
+        return Err(CommandError::Invalid {
+            message: "that maintenance report is not on disk".into(),
+        });
+    }
+    if given.is_absolute() {
+        let abs_resolved = resolved
+            .canonicalize()
+            .map_err(|error| CommandError::Internal {
+                message: format!("resolving {}: {error}", resolved.display()),
+            })?;
+        let abs_given = given
+            .canonicalize()
+            .map_err(|error| CommandError::Internal {
+                message: format!("resolving {}: {error}", given.display()),
+            })?;
+        if abs_resolved != abs_given {
+            return Err(CommandError::Invalid {
+                message: "maintenance apply only accepts reports under the data folder".into(),
+            });
+        }
+        return Ok(abs_resolved);
+    }
+    Ok(resolved)
+}
+
+fn maintenance_json_basename(file_name: &str) -> Result<(), CommandError> {
+    let Some(("maintenance", _)) = report_id(Path::new(file_name), "json") else {
+        return Err(CommandError::Invalid {
+            message: "that path is not a maintenance report".into(),
+        });
+    };
+    Ok(())
+}
+
 /// `(kind, at)` from `<kind>-<ms>.<ext>`. Anything else in the folder is not ours, and is ignored.
 fn report_id<'a>(path: &'a Path, extension: &str) -> Option<(&'a str, i64)> {
     if path.extension()?.to_str()? != extension {
@@ -229,4 +280,57 @@ pub async fn save_report_copy<D, S, C>(
             message: format!("copying to {}: {error}", destination.display()),
         })?;
     Ok(destination.to_string_lossy().into_owned())
+}
+
+/// Reads a report file the UI can open in the browser (session-gated over HTTP).
+pub async fn read_library_report<D, S, C>(
+    api: &Api<D, S, C>,
+    id: String,
+    format: String,
+) -> Result<String, CommandError> {
+    let extension = match format.as_str() {
+        "md" => "md",
+        "json" => "json",
+        other => {
+            return Err(CommandError::Invalid {
+                message: format!("unknown report format: {other}"),
+            });
+        }
+    };
+    if report_id(Path::new(&format!("{id}.{extension}")), extension).is_none() {
+        return Err(CommandError::Invalid {
+            message: "that report id is not one of ours".to_owned(),
+        });
+    }
+    let source = reports_dir(&api.paths)
+        .await?
+        .join(format!("{id}.{extension}"));
+    tokio::fs::read_to_string(&source)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("reading {}: {error}", source.display()),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CommandError;
+
+    #[test]
+    fn maintenance_json_basename_accepts_only_maintenance_reports() {
+        assert!(maintenance_json_basename("maintenance-1700000000000.json").is_ok());
+        assert!(matches!(
+            maintenance_json_basename("health-1.json"),
+            Err(CommandError::Invalid { .. })
+        ));
+        assert!(matches!(
+            maintenance_json_basename("cleanup-1.json"),
+            Err(CommandError::Invalid { .. })
+        ));
+        assert!(matches!(
+            maintenance_json_basename("maintenance-evil.json"),
+            Err(CommandError::Invalid { .. })
+        ));
+    }
 }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Downloads the pinned slskd release for a target into dist/slskd-<target>/ and verifies its checksum.
 # Same version, archives and SHA-256 as today's scripts/fetch-slskd.ts: a version bump updates every pin on purpose.
+#
+# The tools are the ones Git Bash also has: `unzip` (or bsdtar's `tar -xf`), and `openssl` for the hash.
 set -euo pipefail
 
 version="0.26.2"
@@ -24,11 +26,30 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/$archive" "https://github.com/slskd/slskd/releases/download/$version/$archive"
-echo "$sha  $tmp/$archive" | shasum -a 256 -c - >/dev/null
+
+# Git Bash has openssl; macOS has shasum; Linux has sha256sum. Accept any of the three.
+if command -v openssl >/dev/null 2>&1; then
+  digest="$(openssl dgst -sha256 -r "$tmp/$archive" | cut -d' ' -f1)"
+elif command -v sha256sum >/dev/null 2>&1; then
+  digest="$(sha256sum "$tmp/$archive" | cut -d' ' -f1)"
+else
+  digest="$(shasum -a 256 "$tmp/$archive" | cut -d' ' -f1)"
+fi
+if [[ "$digest" != "$sha" ]]; then
+  echo "checksum mismatch for $archive: got $digest, want $sha" >&2
+  exit 1
+fi
 
 rm -rf "$out"
 mkdir -p "$out"
-unzip -q "$tmp/$archive" -d "$out"
-[[ -f "$out/slskd" ]] && chmod +x "$out/slskd"
+if command -v unzip >/dev/null 2>&1; then
+  unzip -q "$tmp/$archive" -d "$out"
+else
+  # bsdtar (macOS, Windows) reads zip; GNU tar does not, and unzip is always there on Linux.
+  tar -xf "$tmp/$archive" -C "$out"
+fi
+for binary in "$out/slskd" "$out/slskd.exe"; do
+  [[ -f "$binary" ]] && chmod +x "$binary"
+done
 echo "$version" >"$stamp"
 echo "slskd $version for $target in $out"

@@ -21,10 +21,12 @@ export const view: ReleaseView = {
       durationSeconds: 222,
       wanted: true,
       filed: true,
+      filedPath: "/Music/Broadcast - Tender Buttons/A1.flac",
       huntMisses: null,
       nextSearchAt: null,
       retryAttempts: null,
       nextRetryAt: null,
+      planAvailability: null,
     },
     {
       position: "A2",
@@ -32,10 +34,12 @@ export const view: ReleaseView = {
       durationSeconds: 65,
       wanted: true,
       filed: false,
+      filedPath: null,
       huntMisses: null,
       nextSearchAt: null,
       retryAttempts: null,
       nextRetryAt: null,
+      planAvailability: null,
     },
     {
       position: "B1",
@@ -43,10 +47,12 @@ export const view: ReleaseView = {
       durationSeconds: null,
       wanted: false,
       filed: false,
+      filedPath: null,
       huntMisses: null,
       nextSearchAt: null,
       retryAttempts: null,
       nextRetryAt: null,
+      planAvailability: null,
     },
   ],
   candidates: [],
@@ -54,6 +60,7 @@ export const view: ReleaseView = {
   lastSearch: null,
   activeTransfers: [],
   timeline: [],
+  primary: { kind: "none", label: "" },
   failures: [],
 };
 
@@ -122,6 +129,7 @@ export const plannedView: ReleaseView = {
   ...view,
   candidates: [candidateWithA2()],
   plan: { picks: [a2Pick], leftOut: [], totalBytes: 20_000_000 },
+  primary: { kind: "download", label: "Download 1" },
 };
 
 export const mp3File = (overrides: Partial<SourceFileDto> = {}): SourceFileDto =>
@@ -174,6 +182,7 @@ export const overrideView: ReleaseView = {
     leftOut: [{ position: "A1", why: "no_source" }],
     totalBytes: 40_000_000,
   },
+  primary: { kind: "download", label: "Download 2" },
 };
 
 /** Three gaps, with one peer holding two of them, so a folder selection is not the whole release. */
@@ -185,6 +194,7 @@ export const folderView: ReleaseView = {
     leftOut: [{ position: "A1", why: "no_source" }],
     totalBytes: 40_000_000,
   },
+  primary: { kind: "download", label: "Download 2" },
 };
 
 /** Eight sources, for the transposed matrix's many-sources case. */
@@ -201,6 +211,7 @@ export const manySourcesView: ReleaseView = {
     }),
   ),
   plan: { picks: [a2Pick], leftOut: [], totalBytes: 20_000_000 },
+  primary: { kind: "download", label: "Download 1" },
 };
 
 /**
@@ -281,10 +292,17 @@ export const trackCells = (tracklist: HTMLElement) =>
 
 /**
  * A button on the page, by name. Scoped to the main column: the rail's branch heads are buttons too, and "Hunt" is one
- * of them.
+ * of them. Tracklist row actions (per-track Hunt) are excluded so hero/metrics verbs stay unambiguous.
  */
-export const releaseButton = (name: string) =>
-  within(screen.getByRole("main")).queryByRole("button", { name });
+export const releaseButton = (name: string) => {
+  const main = screen.getByRole("main");
+  const tracklist = within(main).queryByRole("list", { name: "Tracklist" });
+  return (
+    within(main)
+      .queryAllByRole("button", { name })
+      .find((button) => tracklist === null || !tracklist.contains(button)) ?? null
+  );
+};
 
 export const otherView: ReleaseView = {
   ...view,
