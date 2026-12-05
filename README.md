@@ -7,10 +7,11 @@ The legacy Electron/Node app was removed from `main`; the last snapshot lives on
 ## Install
 
 Download the latest **macOS** DMG or **Windows** installer from [Releases](https://github.com/saint-james-fr/discogs_slskd/releases).
-The desktop bundles its own slskd, so there is no separate engine to install. **ffmpeg** must be on `PATH` for the
-artwork step; the builds are unsigned (see the release notes for the first-launch prompt).
+The desktop bundles its own slskd and ffmpeg, so there is no separate engine or media tool to install; the builds
+are unsigned (see the release notes for the first-launch prompt).
 
-The headless server ships as `darksoulseekd` tarballs and as `ghcr.io/saint-james-fr/darksoulseek`; see
+The headless server ships as `darksoulseekd` tarballs and as `ghcr.io/saint-james-fr/darksoulseek` (the image
+includes ffmpeg); see
 [`deploy/README.md`](deploy/README.md).
 
 ## Develop
