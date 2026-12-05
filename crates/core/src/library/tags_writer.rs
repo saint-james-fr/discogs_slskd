@@ -92,7 +92,7 @@ fn repair_container(path: &Path) -> Result<(), Error> {
         .and_then(std::ffi::OsStr::to_str)
         .unwrap_or("track");
     let temp = path.with_file_name(format!(".{stem}.repair.{extension}"));
-    let ffmpeg = "ffmpeg";
+    let ffmpeg = super::ffmpeg::binary();
 
     // First keep everything, artwork included. A WAV whose cover arrived as a video stream, or an MP3 with a broken
     // attached picture, refuses that copy; then the audio alone is what has to survive, because a track with no cover
@@ -104,7 +104,7 @@ fn repair_container(path: &Path) -> Result<(), Error> {
     }
     if !copied.success() {
         drop(std::fs::remove_file(&temp));
-        return Err(Error::other(format!("{ffmpeg} could not remux the file")));
+        return Err(Error::other("ffmpeg could not remux the file"));
     }
     // The repaired file must read before it replaces the original: a repair that produces another unreadable file
     // would lose the track entirely.
@@ -122,7 +122,7 @@ fn repair_container(path: &Path) -> Result<(), Error> {
     reason = "the same process I/O as the repair it belongs to"
 )]
 fn remux(
-    ffmpeg: &str,
+    ffmpeg: &Path,
     path: &Path,
     temp: &Path,
     audio_only: bool,
