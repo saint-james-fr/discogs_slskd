@@ -372,7 +372,8 @@ fn claiming_stays_fast() {
         claim(&conn, T0, LEASE, Gates::OPEN, Window::ALWAYS_OPEN).unwrap();
     }
     let per_claim = started.elapsed() / 20;
-    let budget = Duration::from_millis(if cfg!(debug_assertions) { 250 } else { 5 });
+    // Shared CI runners measured ~5.7 ms for this query; 10 ms keeps the regression guard with a 2x margin.
+    let budget = Duration::from_millis(if cfg!(debug_assertions) { 250 } else { 10 });
     assert!(
         per_claim < budget,
         "claim took {per_claim:?} for {size} jobs"
