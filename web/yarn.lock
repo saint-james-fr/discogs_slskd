@@ -752,18 +752,18 @@
   dependencies:
     remove-accents "0.5.0"
 
-"@tanstack/query-core@5.108.1":
-  version "5.108.1"
-  resolved "https://registry.yarnpkg.com/@tanstack/query-core/-/query-core-5.108.1.tgz#d9a90082fb6436435b74b3a18896be96a34fc3b2"
-  integrity sha512-GBX6Xsc9E+9eVLLxuM7orQNbssQjpruOCbocBYwT78MjxOWT5I+CWdvEo0N+UM6+oCZEKxuSud1oFLvE3OEmIg==
+"@tanstack/query-core@5.108.5":
+  version "5.108.5"
+  resolved "https://registry.yarnpkg.com/@tanstack/query-core/-/query-core-5.108.5.tgz#24deb311c81eb36f6214a0b9f73be451d4685907"
+  integrity sha512-jdRxvdXnM+BnmwRtKUjeSeML/Tqi/Nwe4tzMe9OtnQAZNGDe3fi2W2OeC3Tj1v77o5BtOEJQgjMKXVz+OOxKFQ==
 
-"@tanstack/vue-query@^5.108.0":
-  version "5.108.1"
-  resolved "https://registry.yarnpkg.com/@tanstack/vue-query/-/vue-query-5.108.1.tgz#349a0178088b7e0360e238bfe5c9202881d7b9d2"
-  integrity sha512-dkBQ9rEPmQ353xLiWixKJh6FBf91CuoiE2XIad9iecCo7se5SN2CCr+sA0zU4SMlkzz1B9fiDchszNM2RAF4pg==
+"@tanstack/vue-query@^5.108.5":
+  version "5.108.5"
+  resolved "https://registry.yarnpkg.com/@tanstack/vue-query/-/vue-query-5.108.5.tgz#9f9643859c31f5ad45fd3a19f77f7fe339d9538f"
+  integrity sha512-tojyyTAu7wK60rXlnn+il1/p/a6XEdbVUNDm9Y2XMsejQVmqo3kLVx3TwgW4k1J9HPU7h0V5eQGiJoBdzN1O0A==
   dependencies:
     "@tanstack/match-sorter-utils" "^9.1.2"
-    "@tanstack/query-core" "5.108.1"
+    "@tanstack/query-core" "5.108.5"
     "@vue/devtools-api" "^6.6.3"
     vue-demi "^0.14.10"
 
