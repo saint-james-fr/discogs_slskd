@@ -17,7 +17,7 @@ dss-testkit = { path = "crates/testkit" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
-lofty = "0.25"
+lofty = "0.26"
 serde_json = "1"
 tokio = { version = "1.54", features = ["rt", "sync", "macros", "time"] }
 futures-util = "0.3"
