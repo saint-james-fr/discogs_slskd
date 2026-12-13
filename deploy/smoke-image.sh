@@ -12,6 +12,8 @@ port="${PORT:-18080}"
 volume="darksoulseek-smoke-data"
 container="darksoulseek-smoke"
 password="smoke-password-not-a-real-one"
+# `passwd` without `--username` creates the `admin` account; `/login` wants both fields.
+account="admin"
 cookie="$(mktemp)"
 events="$(mktemp)"
 trap 'rm -f "$cookie" "$events"' EXIT
@@ -57,11 +59,11 @@ say "a command is refused without a session"
 
 say "the login is refused with the wrong password"
 [[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-    -d '{"password":"wrong"}' "http://127.0.0.1:$port/login")" == "401" ]]
+    -d "{\"username\":\"$account\",\"password\":\"wrong\"}" "http://127.0.0.1:$port/login")" == "401" ]]
 
 say "the login works"
 [[ "$(curl -s -c "$cookie" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-    -d "{\"password\":\"$password\"}" "http://127.0.0.1:$port/login")" == "204" ]]
+    -d "{\"username\":\"$account\",\"password\":\"$password\"}" "http://127.0.0.1:$port/login")" == "204" ]]
 [[ "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/get_settings")" == "200" ]]
 
 say "the notice stream opens with invalidate_all"
@@ -80,7 +82,7 @@ done
 say "the session died with the process, the password did not"
 [[ "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/get_settings")" == "401" ]]
 [[ "$(curl -s -c "$cookie" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-    -d "{\"password\":\"$password\"}" "http://127.0.0.1:$port/login")" == "204" ]]
+    -d "{\"username\":\"$account\",\"password\":\"$password\"}" "http://127.0.0.1:$port/login")" == "204" ]]
 [[ "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/get_statistics")" == "200" ]]
 
 say "ok: login, SSE and restart survival on $image"
