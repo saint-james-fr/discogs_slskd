@@ -96,7 +96,9 @@ const slowKeys = new Set([
  * A download burst emits a release change per queued file, and every change touches Needs you, the list and the
  * queue. Refetching each one saturates the read pool, so a burst coalesces into one refresh per window; the page's
  * own optimistic update covers the gap. A single notice (a click, a menu action) flushes on the next tick, so an
- * isolated action does not pay the window. A lost notice still invalidates everything immediately.
+ * isolated action does not pay the window. `invalidate_all` uses the slow window too: SSE hello plus a lagging
+ * subscriber can emit many in a row while the client is refetching; an immediate full invalidation per event saturates
+ * the read pool and never catches up.
  */
 export const bridgeNotices = (client: QueryClient, router?: Router) => {
   let pending: Pending = { keys: new Map(), everything: false };
@@ -138,9 +140,13 @@ export const bridgeNotices = (client: QueryClient, router?: Router) => {
       clearTimeout(slowTimer);
       slowTimer = undefined;
     }
-    const keys = slowPending.keys;
+    const { keys, everything } = slowPending;
     slowPending = { keys: new Map(), everything: false };
     slowLastFlushAt = Date.now();
+    if (everything) {
+      void client.invalidateQueries({ queryKey: [] });
+      return;
+    }
     for (const queryKey of keys.values()) {
       void client.invalidateQueries({ queryKey });
     }
@@ -163,20 +169,18 @@ export const bridgeNotices = (client: QueryClient, router?: Router) => {
       return;
     }
     if (payload.kind === "invalidate_all") {
-      // Everything at once, and no window afterwards: the pending keys are subsumed by the full invalidation.
+      // Full invalidation subsumes narrower pending work. Coalesce on the slow window so hello + lag during a refetch
+      // cannot schedule hundreds of full refetches per minute.
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
       }
-      if (slowTimer !== undefined) {
-        clearTimeout(slowTimer);
-        slowTimer = undefined;
-      }
       pending = { keys: new Map(), everything: false };
-      slowPending = { keys: new Map(), everything: false };
-      lastFlushAt = Date.now();
-      slowLastFlushAt = lastFlushAt;
-      void client.invalidateQueries({ queryKey: [] });
+      slowPending = { keys: new Map(), everything: true };
+      if (slowTimer !== undefined) {
+        return;
+      }
+      slowTimer = setTimeout(flushSlow, Math.max(0, SLOW_MS - (Date.now() - slowLastFlushAt)));
       return;
     }
     for (const queryKey of invalidatedBy(payload)) {

@@ -132,7 +132,7 @@ it("refreshes the transfer dock with the list a release notice invalidates", asy
   );
 });
 
-it("a lost notice refreshes everything at once instead of waiting for the window", async () => {
+it("a lost notice refreshes everything on the slow window, not once per event", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
   await screen.findByRole("heading", { name: "Collection" });
@@ -140,9 +140,32 @@ it("a lost notice refreshes everything at once instead of waiting for the window
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
 
+  vi.useFakeTimers();
   await events.notice.emit({ kind: "invalidate_all" });
+  expect(invalidate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  vi.useRealTimers();
 
+  expect(invalidate).toHaveBeenCalledTimes(1);
   expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
+});
+
+it("a burst of invalidate_all notices costs one full refresh", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { queryClient } = await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  invalidate.mockClear();
+
+  vi.useFakeTimers();
+  for (let index = 0; index < 10; index += 1) {
+    await events.notice.emit({ kind: "invalidate_all" });
+  }
+  await vi.advanceTimersByTimeAsync(1_000);
+  vi.useRealTimers();
+
+  expect(invalidate).toHaveBeenCalledTimes(1);
 });
 
 it("library_disk release notice invalidates on-disk artwork", async () => {
