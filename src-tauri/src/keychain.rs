@@ -1,4 +1,7 @@
 //! The Secrets port on the OS keychain (macOS Keychain, Windows Credential Manager).
+//!
+//! Unsigned desktop prefers `FileSecrets`; this adapter remains for a one-shot migration in release builds
+//! (and for a future signed era). Compiled only in release (`not(debug_assertions)`).
 
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
 use keyring::Entry;

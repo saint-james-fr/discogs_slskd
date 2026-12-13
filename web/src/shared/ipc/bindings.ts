@@ -215,6 +215,8 @@ export const commands = {
 	 */
 	getConnections: (options?: InvokeOptions) => __TAURI_INVOKE<ConnectionDto[]>("get_connections", undefined, options),
 	getAppInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfoDto>("get_app_info", undefined, options),
+	/**  Soft check against the published dist manifest. Offline or a bad body → `unknown`, never an error. */
+	checkForUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheckDto>("check_for_update", undefined, options),
 	/**
 	 *  Releases the app is still handling: a failed track with automatic tries left. Not Needs you: nobody has to
 	 *  decide anything yet (10.3).
@@ -1254,6 +1256,20 @@ export type UntrackedDto = {
 	path: string,
 };
 
+export type UpdateActionDto = { kind: "open_url"; url: string } | { kind: "show_pull"; image: string; compose_hint: string };
+
+export type UpdateCheckDto = {
+	status: UpdateStatusDto,
+	current: string,
+	latest: string | null,
+	notesUrl: string | null,
+	action: UpdateActionDto | null,
+	/**  Set when `status` is `unknown`: parse/network detail for diagnostics, not a toast. */
+	detail: string | null,
+};
+
+export type UpdateStatusDto = "up_to_date" | "available" | "unknown";
+
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
@@ -1353,6 +1369,7 @@ export type MockCommandHandlers = {
     stopAllAutomation: (args: { cancelDownloads: boolean }) => StoppedDto | Promise<StoppedDto>,
     getConnections: () => ConnectionDto[] | Promise<ConnectionDto[]>,
     getAppInfo: () => AppInfoDto | Promise<AppInfoDto>,
+    checkForUpdate: () => UpdateCheckDto | Promise<UpdateCheckDto>,
     getHandling: () => HandlingRow[] | Promise<HandlingRow[]>,
     cancelTransfers: (args: { releaseId: number }) => null | Promise<null>,
     cancelTransfer: (args: { releaseId: number; position: string }) => null | Promise<null>,
@@ -1467,6 +1484,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "stop_all_automation": return mockCommandHandler(mockHandlers.stopAllAutomation, "stop_all_automation", args);
             case "get_connections": return mockCommandHandler(mockHandlers.getConnections, "get_connections", args);
             case "get_app_info": return mockCommandHandler(mockHandlers.getAppInfo, "get_app_info", args);
+            case "check_for_update": return mockCommandHandler(mockHandlers.checkForUpdate, "check_for_update", args);
             case "get_handling": return mockCommandHandler(mockHandlers.getHandling, "get_handling", args);
             case "cancel_transfers": return mockCommandHandler(mockHandlers.cancelTransfers, "cancel_transfers", args);
             case "cancel_transfer": return mockCommandHandler(mockHandlers.cancelTransfer, "cancel_transfer", args);

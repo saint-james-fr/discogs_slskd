@@ -6,7 +6,9 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { appInfoQuery } from "@/app/queries";
+import { appInfoQuery, updateCheckQuery } from "@/app/queries";
+import type { UpdateActionDto, UpdateCheckDto } from "@/shared/ipc";
+import { openInBrowser } from "@/shared/ipc/native";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
@@ -19,6 +21,46 @@ import { FAQ_CATEGORIES, FAQ_ENTRIES, WORKFLOW_STEPS, type FaqCategory } from ".
 
 const info = useQuery(appInfoQuery);
 const build = computed(() => info.data.value?.version);
+const update = useQuery(updateCheckQuery);
+const updateStatus = computed(() => update.data.value ?? null);
+
+const openUpdate = async (check: UpdateCheckDto) => {
+  const action = check.action;
+  if (action === null) {
+    if (check.notesUrl) {
+      await openInBrowser(check.notesUrl);
+    }
+    return;
+  }
+  switch (action.kind) {
+    case "open_url":
+      await openInBrowser(action.url);
+      break;
+    case "show_pull":
+      await navigator.clipboard.writeText(`${action.image}\n${action.compose_hint}`);
+      break;
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
+  }
+};
+
+const primaryLabel = (action: UpdateActionDto | null, latest: string | null): string => {
+  if (action === null) {
+    return "Open release notes";
+  }
+  switch (action.kind) {
+    case "open_url":
+      return latest === null ? "Download update" : `Download ${latest}`;
+    case "show_pull":
+      return "Copy image and pull commands";
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
+  }
+};
 
 const selectedCategory = ref<FaqCategory>("all");
 const searchText = ref("");
@@ -144,6 +186,32 @@ const filteredEntries = computed(() => {
       <img class="logo" src="/logo.png" alt="darksoulseek logo" width="56" height="56" />
       <p class="name">darksoulseek</p>
       <p v-if="build" class="build">Version {{ build }}</p>
+      <p v-if="updateStatus?.status === 'up_to_date'" class="update-status" data-status="up_to_date">
+        Up to date
+      </p>
+      <template v-else-if="updateStatus?.status === 'available'">
+        <p class="update-status" data-status="available">{{ updateStatus.latest }} is available</p>
+        <p v-if="updateStatus.action?.kind === 'show_pull'" class="update-detail">
+          {{ updateStatus.action.image }}
+        </p>
+        <p v-else class="update-detail">
+          macOS or Windows may ask you to allow this build again. Your library and sign-in stay.
+        </p>
+        <UiButton size="sm" @click="updateStatus && openUpdate(updateStatus)">
+          {{ primaryLabel(updateStatus.action, updateStatus.latest) }}
+        </UiButton>
+        <UiButton
+          v-if="updateStatus.notesUrl"
+          size="sm"
+          variant="plain"
+          @click="updateStatus.notesUrl && openInBrowser(updateStatus.notesUrl)"
+        >
+          Release notes
+        </UiButton>
+      </template>
+      <p v-else-if="updateStatus?.status === 'unknown'" class="update-status" data-status="unknown">
+        Could not check for updates
+      </p>
       <UiButton
         size="sm"
         variant="plain"
@@ -192,11 +260,18 @@ const filteredEntries = computed(() => {
   line-height: var(--line-height-title-2);
 }
 
-.build {
+.build,
+.update-status,
+.update-detail {
   margin: 0;
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
+}
+
+.update-status[data-status="available"] {
+  color: var(--color-fg);
+  font-weight: var(--font-weight-semibold);
 }
 
 .story {

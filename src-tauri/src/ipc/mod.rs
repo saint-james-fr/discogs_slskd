@@ -121,6 +121,7 @@ pub fn builder() -> Builder<Wry> {
             maintenance::stop_all_automation,
             maintenance::get_connections,
             maintenance::get_app_info,
+            maintenance::check_for_update,
             release::get_handling,
             release::cancel_transfers,
             release::cancel_transfer,

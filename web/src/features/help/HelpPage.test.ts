@@ -30,7 +30,54 @@ it("displays the app logo, build version, and diagnostics action", async () => {
   const logo = within(aside).getByRole("img", { name: "darksoulseek logo" });
   expect(logo.getAttribute("src")).toBe("/logo.png");
   expect(await within(aside).findByText("Version 3.4.0")).toBeTruthy();
+  expect(await within(aside).findByText("Up to date")).toBeTruthy();
   expect(within(aside).getByRole("button", { name: "Run diagnostics" })).toBeTruthy();
+});
+
+it("offers a download when a newer desktop release is available", async () => {
+  mockApp({
+    getAppInfo: () => ({ version: "2.1.0", dataDir: "/tmp/store", dev: null }),
+    checkForUpdate: () => ({
+      status: "available",
+      current: "2.1.0",
+      latest: "2.2.0",
+      notesUrl: "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      action: {
+        kind: "open_url",
+        url: "https://github.com/saint-james-fr/discogs_slskd/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
+      },
+      detail: null,
+    }),
+  });
+  await renderApp("/help");
+
+  const aside = await screen.findByRole("complementary", { name: "About this app" });
+  expect(await within(aside).findByText("2.2.0 is available")).toBeTruthy();
+  expect(within(aside).getByRole("button", { name: "Download 2.2.0" })).toBeTruthy();
+  expect(within(aside).getByRole("button", { name: "Release notes" })).toBeTruthy();
+});
+
+it("shows the GHCR image when a server update is available", async () => {
+  mockApp({
+    getAppInfo: () => ({ version: "2.1.0", dataDir: "/tmp/store", dev: null }),
+    checkForUpdate: () => ({
+      status: "available",
+      current: "2.1.0",
+      latest: "2.2.0",
+      notesUrl: "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      action: {
+        kind: "show_pull",
+        image: "ghcr.io/saint-james-fr/darksoulseek:2.2.0",
+        compose_hint: "docker compose pull && docker compose up -d",
+      },
+      detail: null,
+    }),
+  });
+  await renderApp("/help");
+
+  const aside = await screen.findByRole("complementary", { name: "About this app" });
+  expect(await within(aside).findByText("ghcr.io/saint-james-fr/darksoulseek:2.2.0")).toBeTruthy();
+  expect(within(aside).getByRole("button", { name: "Copy image and pull commands" })).toBeTruthy();
 });
 
 it("filters FAQ items by topic and search query", async () => {

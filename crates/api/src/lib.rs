@@ -19,6 +19,7 @@ pub mod release;
 pub mod report;
 pub mod settings;
 pub mod tools;
+pub mod update;
 
 use std::future::Future;
 use std::pin::Pin;
