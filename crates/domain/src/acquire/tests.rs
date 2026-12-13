@@ -423,7 +423,13 @@ pub(crate) fn filing_marks_the_track() {
         }],
         "the completed folder now gets its cover"
     );
+    assert_eq!(
+        decision.release.last_filed_at,
+        Some(Timestamp(0)),
+        "the Library's Last finished sort reads the filing time"
+    );
 }
+
 #[test]
 pub(crate) fn a_local_file_filing_marks_the_track() {
     let release = ReleaseBuilder::new(ReleaseId(1))
@@ -466,6 +472,11 @@ pub(crate) fn a_local_file_filing_marks_the_track() {
         [History::TrackFiled {
             position: Position("1".into())
         }]
+    );
+    assert_eq!(
+        decision.release.last_filed_at,
+        Some(Timestamp(0)),
+        "a file the folder already held counts as finished too"
     );
 }
 

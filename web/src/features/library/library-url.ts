@@ -51,6 +51,7 @@ const REVERSED_SORT: Record<ReleaseSortField, SortDto> = {
   title: "title_desc",
   year: "year_asc",
   added: "added_asc",
+  finished: "finished_asc",
   searched: "searched_asc",
 };
 

@@ -1109,7 +1109,7 @@ export type SettingsDto = {
 
 export type SeverityDto = "ok" | "pending" | "fail";
 
-export type SortDto = "artist" | "artist_desc" | "title" | "title_desc" | "year" | "year_asc" | "added" | "added_asc" | "searched" | "searched_asc";
+export type SortDto = "artist" | "artist_desc" | "title" | "title_desc" | "year" | "year_asc" | "added" | "added_asc" | "finished" | "finished_asc" | "searched" | "searched_asc";
 
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
 export type SourceCheckDto = "clean" | "unverified" | "suspect";

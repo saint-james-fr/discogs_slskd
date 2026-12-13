@@ -492,6 +492,45 @@ fn sorting_by_last_searched_puts_the_never_searched_last() {
 }
 
 #[test]
+fn sorting_by_last_finished_uses_the_newest_filing_and_keeps_never_filed_last() {
+    let conn = open_in_memory().unwrap();
+    let releases = [
+        // An album still missing a track: its one filing is the newest, and it must outrank a complete one.
+        ReleaseBuilder::new(ReleaseId(1))
+            .catalog(catalog("Broadcast", "Tender Buttons", Some(2005), &[]))
+            .tracks(&["1", "2"])
+            .filed("1", FileId(1))
+            .last_filed_at(Timestamp(900))
+            .build(),
+        ReleaseBuilder::new(ReleaseId(2))
+            .catalog(catalog("Stereolab", "Dots and Loops", Some(1997), &[]))
+            .tracks(&["A1"])
+            .filed("A1", FileId(2))
+            .last_filed_at(Timestamp(100))
+            .build(),
+        ReleaseBuilder::new(ReleaseId(3))
+            .catalog(catalog("Pram", "Helium", Some(1995), &[]))
+            .tracks(&["1"])
+            .build(),
+    ];
+    for release in releases {
+        save_release(&conn, None, &release.unwrap()).unwrap();
+    }
+
+    let sorted = |sort| titles(&conn, &ListQuery { sort, ..query() });
+    assert_eq!(
+        sorted(SortKey::Finished),
+        ["Tender Buttons", "Dots and Loops", "Helium"],
+        "newest filing first; the incomplete album is not held back; never filed last"
+    );
+    assert_eq!(
+        sorted(SortKey::FinishedAsc),
+        ["Dots and Loops", "Tender Buttons", "Helium"],
+        "oldest first, with never filed still last rather than oldest"
+    );
+}
+
+#[test]
 fn a_zero_limit_returns_no_rows_but_the_total() {
     let conn = library();
     let page = list_releases(
