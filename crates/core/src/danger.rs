@@ -116,13 +116,7 @@ pub fn hunting_releases(conn: &Connection) -> Result<Vec<domain::ReleaseId>, Sto
     Ok(ids)
 }
 
-/// Releases with a transfer the user could still cancel. The rollup already counts them, so this reads the count
-/// rather than joining the transfers table.
+/// Releases with a transfer the user could still cancel.
 pub fn downloading_releases(conn: &Connection) -> Result<Vec<domain::ReleaseId>, StoreError> {
-    let mut statement =
-        conn.prepare_cached("SELECT id FROM releases WHERE active_transfer_count > 0 ORDER BY id")?;
-    let ids = statement
-        .query_map([], |row| row.get(0).map(domain::ReleaseId))?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids)
+    crate::release::list::downloading_release_ids(conn)
 }

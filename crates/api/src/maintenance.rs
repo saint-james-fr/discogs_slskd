@@ -66,7 +66,7 @@ pub async fn get_running<D, S, C>(api: &Api<D, S, C>) -> Result<RunningDto, Comm
         .read(|conn| {
             Ok((
                 u32::try_from(dss_core::danger::hunting_releases(conn)?.len()).unwrap_or(u32::MAX),
-                u32::try_from(dss_core::danger::downloading_releases(conn)?.len())
+                u32::try_from(dss_core::release::active_downloading_release_count(conn)?)
                     .unwrap_or(u32::MAX),
             ))
         })
