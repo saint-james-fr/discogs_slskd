@@ -102,7 +102,7 @@ async fn a_refused_search_is_kept_finished_until_deleted(slskd: &impl Slskd) {
     slskd.delete_search(&request.id).await.unwrap();
     assert!(matches!(
         slskd.search(&request.id).await,
-        Err(SlskdError::NotFound(_))
+        Err(SlskdError::NotFound { .. })
     ));
 }
 
@@ -110,19 +110,19 @@ async fn an_unknown_search_is_not_found(slskd: &impl Slskd) {
     let id = SearchId::new(JobId(102), 1, 0);
     assert!(matches!(
         slskd.search(&id).await,
-        Err(SlskdError::NotFound(_))
+        Err(SlskdError::NotFound { .. })
     ));
     assert!(matches!(
         slskd.responses(&id).await,
-        Err(SlskdError::NotFound(_))
+        Err(SlskdError::NotFound { .. })
     ));
     assert!(matches!(
         slskd.stop_search(&id).await,
-        Err(SlskdError::NotFound(_))
+        Err(SlskdError::NotFound { .. })
     ));
     assert!(matches!(
         slskd.delete_search(&id).await,
-        Err(SlskdError::NotFound(_))
+        Err(SlskdError::NotFound { .. })
     ));
 }
 

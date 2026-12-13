@@ -1,6 +1,7 @@
 //! The slskd side of the app: the port, its HTTP adapter, and the shapes searches come back in. Every call to
 //! slskd goes through `Slskd`, so tests substitute `FakeSlskd`.
 
+mod enqueue_refusal;
 mod http;
 mod payload;
 mod transfer_state;
@@ -230,8 +231,10 @@ pub enum SlskdError {
     NotLoggedIn(String),
     #[error("slskd is busy and asked to slow down")]
     RateLimited,
-    #[error("slskd has no {0}")]
-    NotFound(String),
+    /// Missing resource (search id, batch id, …). `reason` is slskd's body when present — enqueue uses it to
+    /// tell peer-offline apart from a true missing route; Display stays about `what` so search jobs still retry.
+    #[error("slskd has no {what}")]
+    NotFound { what: String, reason: String },
     /// A request slskd turned down, in its words.
     #[error("slskd refused: {0}")]
     Refused(String),
@@ -255,7 +258,7 @@ impl SlskdError {
             Self::RateLimited => JobError::retry(RATE_LIMIT_RETRY, self),
             Self::NotLoggedIn(_) => JobError::retry_refunding(NOT_LOGGED_IN_RETRY, self),
             Self::Unreachable(_) => JobError::retry_refunding(UNREACHABLE_RETRY, self),
-            Self::NotFound(_) => JobError::retry(Duration::from_secs(1), self),
+            Self::NotFound { .. } => JobError::retry(Duration::from_secs(1), self),
             Self::Unauthorized | Self::Refused(_) | Self::Malformed(_) => JobError::permanent(self),
         }
     }

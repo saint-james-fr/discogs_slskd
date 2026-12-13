@@ -539,7 +539,10 @@ impl FakeSlskdState {
     fn search(&mut self, id: &SearchId) -> Result<&mut FakeSearch, SlskdError> {
         self.searches
             .get_mut(id)
-            .ok_or_else(|| SlskdError::NotFound(format!("search {id}")))
+            .ok_or_else(|| SlskdError::NotFound {
+                what: format!("search {id}"),
+                reason: String::new(),
+            })
     }
 
     fn answers(&self, text: &str, limit: usize) -> Vec<PeerAnswer> {
@@ -702,7 +705,10 @@ impl Slskd for FakeSlskd {
             .searches
             .remove(id)
             .map(drop)
-            .ok_or_else(|| SlskdError::NotFound(format!("search {id}")))
+            .ok_or_else(|| SlskdError::NotFound {
+                what: format!("search {id}"),
+                reason: String::new(),
+            })
     }
 
     async fn request_download(

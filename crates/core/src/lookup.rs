@@ -201,7 +201,7 @@ impl App {
             Err(error) => Err(LookupError::Search(error)),
         };
         match slskd.delete_search(&id).await {
-            Ok(()) | Err(SlskdError::NotFound(_)) => {}
+            Ok(()) | Err(SlskdError::NotFound { .. }) => {}
             Err(error) => {
                 warn!(search = %id, %error, "could not delete a finished lookup from slskd");
             }

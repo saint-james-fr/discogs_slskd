@@ -160,7 +160,7 @@ async fn search_once(
         Err(error) => Err(error.into_search_job_error()),
     };
     match slskd.delete_search(id).await {
-        Ok(()) | Err(SlskdError::NotFound(_)) => {}
+        Ok(()) | Err(SlskdError::NotFound { .. }) => {}
         Err(error) => warn!(search = %id, %error, "could not delete a finished search from slskd"),
     }
     answers
@@ -221,7 +221,7 @@ async fn clean_up_earlier_attempts(slskd: &impl Slskd, job: &ClaimedJob, rungs: 
         for rung in 0..rungs {
             let id = SearchId::new(job.id, attempt, rung_number(rung));
             match slskd.delete_search(&id).await {
-                Ok(()) | Err(SlskdError::NotFound(_)) => {}
+                Ok(()) | Err(SlskdError::NotFound { .. }) => {}
                 Err(error) => warn!(search = %id, %error, "could not delete an earlier search"),
             }
         }
