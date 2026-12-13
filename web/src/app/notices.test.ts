@@ -85,10 +85,14 @@ it("a burst of release notices costs one refresh, not one per release", async ()
     await events.notice.emit({ kind: "release_changed", release });
   }
 
-  await waitFor(() => {
-    const listInvalidations = invalidate.mock.calls.filter(([options]) => listInvalidateFilter(options));
-    expect(listInvalidations).toHaveLength(1);
-  });
+  // List / detail / Transfers details share the slow window; jobs still flush on the fast settle.
+  await waitFor(
+    () => {
+      const listInvalidations = invalidate.mock.calls.filter(([options]) => listInvalidateFilter(options));
+      expect(listInvalidations).toHaveLength(1);
+    },
+    { timeout: 2_000 },
+  );
 
   const keys = invalidate.mock.calls.map(([options]) => keyIdOf(options));
   for (const key of [
@@ -120,9 +124,12 @@ it("refreshes the transfer dock with the list a release notice invalidates", asy
 
   await events.notice.emit({ kind: "release_changed", release: 1 });
 
-  await waitFor(() => {
-    expect(requests.some((request) => request.limit === 0 && request.status === "transferring")).toBe(true);
-  });
+  await waitFor(
+    () => {
+      expect(requests.some((request) => request.limit === 0 && request.status === "transferring")).toBe(true);
+    },
+    { timeout: 2_000 },
+  );
 });
 
 it("a lost notice refreshes everything at once instead of waiting for the window", async () => {

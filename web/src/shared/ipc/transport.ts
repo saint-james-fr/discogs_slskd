@@ -24,6 +24,9 @@ export const inShell = (): boolean => typeof window !== "undefined" && "__TAURI_
 /** Set once a request has answered: a 401 before that is the bootstrap check, not an expiry. */
 let established = false;
 
+/** Long enough for a congested daemon; short enough to replace an infinite skeleton. */
+const HTTP_COMMAND_TIMEOUT_MS = 60_000;
+
 /** What both transports reject with, so `errorMessage` reads either. */
 type WireError = { code?: string; message?: string };
 
@@ -41,6 +44,7 @@ const httpInvoke = async <T>(name: string, args?: InvokeArgs): Promise<T> => {
   const init: RequestInit = {
     method: "POST",
     headers: { "content-type": "application/json" },
+    signal: AbortSignal.timeout(HTTP_COMMAND_TIMEOUT_MS),
   };
   if (args !== undefined) {
     init.body = JSON.stringify(args);

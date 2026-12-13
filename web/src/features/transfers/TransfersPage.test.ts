@@ -2,8 +2,16 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { releaseKeys } from "@/app/queries";
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
-import type { ActiveTransferDto, ReleaseView } from "@/shared/ipc";
+import type { ActiveTransferDto, CommandError, LibraryPage, ReleaseView } from "@/shared/ipc";
+
+/** How a refused command arrives: Tauri rejects with the serialized `CommandError`, not an `Error`. */
+const refuse = (message: string) => {
+  const error: CommandError = { code: "unavailable", message };
+  // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the shape Tauri rejects with
+  return Promise.reject(error);
+};
 
 const queuedTransfer: ActiveTransferDto = {
   position: "1",
@@ -113,4 +121,58 @@ it("cancels one file without touching the rest of the release", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 
   expect(cancelTransfer).toHaveBeenCalledWith({ releaseId: 5, position: "2" });
+});
+
+it("keeps queued lines when a later list refetch fails", async () => {
+  const rows = [row({ id: 5, status: "transferring" })];
+  let refuseList = false;
+  const listReleases = vi.fn((): LibraryPage | Promise<LibraryPage> => {
+    if (refuseList) {
+      return refuse("store busy");
+    }
+    return page(rows, rows.length);
+  });
+  mockApp({
+    listReleases,
+    getRelease: ({ releaseId }) => releaseView(releaseId, [queuedTransfer]),
+  });
+  const { queryClient, router } = await renderApp("/transfers?tab=queued");
+
+  expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
+  expect(router.currentRoute.value.query).toEqual({ tab: "queued" });
+
+  const callsBefore = listReleases.mock.calls.length;
+  refuseList = true;
+  await queryClient.invalidateQueries({ queryKey: releaseKeys.lists() });
+
+  await waitFor(() => {
+    expect(listReleases.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+  expect(screen.getByText(/1 from flac-a/)).toBeTruthy();
+  expect(screen.queryByText("Could not load transfers")).toBeNull();
+});
+
+it("says the store did not answer only when the first list never arrives", async () => {
+  mockApp({ listReleases: () => refuse("store busy") });
+  await renderApp("/transfers");
+
+  expect(await screen.findByRole("heading", { name: "Could not load transfers" })).toBeTruthy();
+  expect(screen.getByText("The app's store did not answer.")).toBeTruthy();
+});
+
+it("keeps sibling lines when one release detail fails under load", async () => {
+  const rows = [row({ id: 5, status: "transferring" }), row({ id: 6, status: "transferring" })];
+  mockApp({
+    listReleases: () => page(rows, rows.length),
+    getRelease: ({ releaseId }) => {
+      if (releaseId === 6) {
+        return refuse("store busy");
+      }
+      return releaseView(releaseId, [queuedTransfer]);
+    },
+  });
+  await renderApp("/transfers?tab=queued");
+
+  expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
+  expect(screen.queryByText("Could not load transfers")).toBeNull();
 });

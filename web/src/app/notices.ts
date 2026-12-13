@@ -81,8 +81,14 @@ const SLOW_MS = 1_000;
 
 const keyId = (key: QueryKey): string => JSON.stringify(key);
 
-/** Keys whose read is library-sized, so a burst cannot make the rail pay for them at the fast window. */
-const slowKeys = new Set([keyId(needsYouQuery.queryKey), keyId(handlingQuery.queryKey)]);
+/** Keys whose read is library-sized or transfer-detail-heavy, so a burst cannot refetch them on the fast window. */
+const slowKeys = new Set([
+  keyId(needsYouQuery.queryKey),
+  keyId(handlingQuery.queryKey),
+  keyId(releaseKeys.lists()),
+  keyId(releaseKeys.details()),
+  keyId([...transfersDetails]),
+]);
 
 /**
  * Listens for notices for the app's lifetime. Returns the unlisten function.
