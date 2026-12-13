@@ -20,6 +20,14 @@ export const appInfoQuery = queryOptions({
   staleTime: Infinity,
 });
 
+/** Soft GitHub manifest check. Cached for a day; Help can refetch on demand. */
+export const updateCheckQuery = queryOptions({
+  queryKey: ["update-check"] as const,
+  queryFn: () => commands.checkForUpdate(),
+  staleTime: 24 * 60 * 60 * 1000,
+  retry: false,
+});
+
 export const settingsQuery = queryOptions({
   queryKey: ["settings"] as const,
   queryFn: () => commands.getSettings(),

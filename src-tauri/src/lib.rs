@@ -5,6 +5,7 @@
 mod adapters;
 pub mod ipc;
 #[cfg(not(feature = "scratch"))]
+#[cfg(not(debug_assertions))]
 mod keychain;
 #[cfg(not(feature = "scratch"))]
 mod menu;

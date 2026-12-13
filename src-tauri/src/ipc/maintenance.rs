@@ -2,6 +2,7 @@
 //! and whether each thing it talks to is actually there.
 
 use dss_api::maintenance::{AppInfoDto, ConnectionDto, RunningDto, StoppedDto};
+use dss_api::update::{MANIFEST_URL, UpdateChannel, UpdateCheckDto, UpdateStatusDto, evaluate};
 use tauri::State;
 
 use super::CommandError;
@@ -57,4 +58,66 @@ pub(super) async fn get_connections(
 pub(super) fn get_app_info(handle: tauri::AppHandle, api: State<'_, Api>) -> AppInfoDto {
     let version = handle.package_info().version.to_string();
     dss_api::maintenance::get_app_info(&version, api.paths.data_dir())
+}
+
+/// Soft check against the published dist manifest. Offline or a bad body → `unknown`, never an error.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn check_for_update(handle: tauri::AppHandle) -> UpdateCheckDto {
+    let current = handle.package_info().version.to_string();
+    match fetch_manifest().await {
+        Ok(body) => evaluate(&current, desktop_channel(), &body),
+        Err(detail) => UpdateCheckDto {
+            status: UpdateStatusDto::Unknown,
+            current,
+            latest: None,
+            notes_url: None,
+            action: None,
+            detail: Some(detail),
+        },
+    }
+}
+
+fn desktop_channel() -> UpdateChannel {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        UpdateChannel::DesktopMacosAarch64
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        UpdateChannel::DesktopMacosX64
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        UpdateChannel::DesktopWindowsNsis
+    }
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "macos", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64"),
+    )))]
+    {
+        // Desktop is macOS/Windows only; a foreign host still gets a coherent unknown path.
+        UpdateChannel::DesktopMacosAarch64
+    }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "update check is shell ops against GitHub Releases, not a domain adapter"
+)]
+async fn fetch_manifest() -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(MANIFEST_URL)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("manifest HTTP {}", response.status()));
+    }
+    response.text().await.map_err(|error| error.to_string())
 }

@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+#[cfg(not(debug_assertions))]
 use crate::keychain::Keychain;
 
 pub(crate) type AppDiscogs = HttpDiscogs;
@@ -66,14 +67,38 @@ pub(crate) fn install_ffmpeg(handle: &AppHandle) {
     }
 }
 
-/// The keychain in a release build; `tauri dev` uses a `0600` file in the data directory instead, because an
-/// ad-hoc signed dev binary is a stranger to the keychain after every rebuild and a read blocks on a prompt that
-/// never resolves. The dev file is filled by the legacy import, which reads the old app's own store.
+/// Unsigned-era SSOT: `<data>/secrets.json` at 0600 (same as the daemon). A release build that still has Keychain
+/// entries and an empty file copies them once, then prefers the file so upgrades do not become stranger prompts.
 pub(crate) fn secrets(data_dir: &Path) -> Arc<dyn SecretStore> {
-    if cfg!(debug_assertions) {
-        Arc::new(dss_runtime::secrets::FileSecrets::new(data_dir))
-    } else {
-        Arc::new(Keychain)
+    let file = dss_runtime::secrets::FileSecrets::new(data_dir);
+    #[cfg(not(debug_assertions))]
+    {
+        migrate_keychain_into(&file);
+    }
+    Arc::new(file)
+}
+
+#[cfg(not(debug_assertions))]
+fn migrate_keychain_into(file: &dss_runtime::secrets::FileSecrets) {
+    use dss_core::secrets::SecretKey;
+
+    match file.is_vacant() {
+        Ok(true) => {}
+        Ok(false) | Err(_) => return,
+    }
+    let keychain = Keychain;
+    for key in SecretKey::ALL {
+        match keychain.get(key) {
+            Ok(Some(value)) => {
+                if let Err(error) = file.set(key, &value) {
+                    tracing::warn!(key = key.name(), %error, "could not copy a keychain secret into the file");
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(key = key.name(), %error, "could not read a keychain secret during migration");
+            }
+        }
     }
 }
 

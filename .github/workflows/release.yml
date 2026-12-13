@@ -361,6 +361,15 @@ jobs:
           (cd assets && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
           ls -lh assets
 
+      - name: write dist-manifest
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/write-dist-manifest.sh
+          scripts/write-dist-manifest.sh "$VERSION" assets assets/dist-manifest.json
+          (cd assets && sha256sum dist-manifest.json >> SHA256SUMS.txt)
+
       - name: create or update the release
         env:
           GH_TOKEN: ${{ github.token }}

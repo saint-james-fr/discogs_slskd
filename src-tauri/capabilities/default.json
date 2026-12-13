@@ -9,7 +9,10 @@
     "dialog:allow-save",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://www.discogs.com/release/*" }]
+      "allow": [
+        { "url": "https://www.discogs.com/release/*" },
+        { "url": "https://github.com/saint-james-fr/discogs_slskd/releases/**" }
+      ]
     }
   ]
 }

@@ -1,9 +1,8 @@
-//! The Secrets port in a file: the daemon's only store, and the desktop's stand-in while running unsigned.
+//! The Secrets port in a file: daemon and unsigned desktop.
 //!
-//! The keychain pins an entry's access to the caller's code signature, and a `cargo` binary is ad-hoc signed with no
-//! team and a new hash after every rebuild: reading a secret would block on a GUI prompt that never resolves for a
-//! non-GUI caller. A daemon has no keychain at all on Linux. Both therefore keep `<data dir>/secrets.json` at mode
-//! `0600`; the desktop's release build still prefers the keychain.
+//! The OS keychain pins an entry's access to the caller's code signature. Ad-hoc / unsigned binaries get a new hash
+//! every rebuild, so a keychain read blocks on a stranger prompt (or never resolves for a non-GUI caller). Until the
+//! desktop is Developer-ID signed, both shells keep `<data dir>/secrets.json` at mode `0600`.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -34,6 +33,11 @@ impl FileSecrets {
             path,
             lock: Mutex::new(()),
         }
+    }
+
+    /// True when the file is missing or holds no keys (migration may fill it from the keychain).
+    pub fn is_vacant(&self) -> Result<bool, SecretError> {
+        Ok(self.read()?.is_empty())
     }
 
     fn read(&self) -> Result<BTreeMap<String, String>, SecretError> {

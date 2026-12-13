@@ -29,6 +29,7 @@ use dss_api::manual::LookupDto;
 use dss_api::release::PickDto;
 use dss_api::settings::{AutoScopeDto, FoldersDto, PreferencesDto};
 use dss_api::tools::BatchRowDto;
+use dss_api::update::{MANIFEST_URL, UpdateChannel, UpdateCheckDto, UpdateStatusDto, evaluate};
 use dss_api::{Api, CommandError};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, HttpConnect};
@@ -137,6 +138,7 @@ impl From<CommandError> for ApiError {
 pub(crate) fn router(ctx: Ctx) -> axum::Router {
     let protected = generated_routes()
         .route("/api/get_app_info", post(app_info))
+        .route("/api/check_for_update", post(check_for_update))
         .route("/api/lookup_soulseek", post(lookup))
         .route("/api/library_maintenance", post(library_maintenance))
         .route(
@@ -527,6 +529,74 @@ async fn app_info(State(ctx): State<Ctx>) -> Json<AppInfoDto> {
         env!("CARGO_PKG_VERSION"),
         ctx.api.paths.data_dir(),
     ))
+}
+
+/// Soft check against the published dist manifest. Offline or a bad body → `unknown`, never an error.
+async fn check_for_update() -> Json<UpdateCheckDto> {
+    let current = env!("CARGO_PKG_VERSION");
+    let dto = match fetch_manifest().await {
+        Ok(body) => evaluate(current, daemon_channel(), &body),
+        Err(detail) => UpdateCheckDto {
+            status: UpdateStatusDto::Unknown,
+            current: current.to_owned(),
+            latest: None,
+            notes_url: None,
+            action: None,
+            detail: Some(detail),
+        },
+    };
+    Json(dto)
+}
+
+fn daemon_channel() -> UpdateChannel {
+    if Path::new("/.dockerenv").exists() {
+        return UpdateChannel::ServerGhcr;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        UpdateChannel::DaemonLinuxX64
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        UpdateChannel::DaemonMacosArm64
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        UpdateChannel::DaemonMacosX64
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        UpdateChannel::DaemonWindowsX64
+    }
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "macos", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64"),
+    )))]
+    {
+        UpdateChannel::ServerGhcr
+    }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "update check is shell ops against GitHub Releases, not a domain adapter"
+)]
+async fn fetch_manifest() -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(MANIFEST_URL)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("manifest HTTP {}", response.status()));
+    }
+    response.text().await.map_err(|error| error.to_string())
 }
 
 /// The manual search. Each partial answer is pushed as a `lookup-progress` event while the final one comes back
