@@ -139,7 +139,8 @@ it("shows the scope filters without an edit step", async () => {
   mockApp({ getAuto: () => autoIdle });
   await renderApp("/auto");
 
-  expect(await screen.findByLabelText("Status")).toBeTruthy();
-  expect(screen.getByLabelText("Genre")).toBeTruthy();
+  // Status is a stage concern, not a scope filter — the picker is gone on purpose.
+  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(await screen.findByLabelText("Genre")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Edit the filter" })).toBeNull();
 });

@@ -12,7 +12,9 @@ use domain::{ReleaseStatus, Scope};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoScope {
-    /// Only a release with this status is fed. `None` means "whatever the stage acts on".
+    /// Kept for old saved JSON only. Pipeline status is owned by the stage switches (`Stage::acts_on`); a status
+    /// filter here starved Transfer after Search (and the reverse). Cleared on read/normalize; never reaches the query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<StatusName>,
     /// The single-value fields are what settings written before multi-select stored. They are read once and folded
     /// into `genres`/`styles`, then never written again.
@@ -61,18 +63,6 @@ impl StatusName {
             ReleaseStatus::NotHunted => Self::NotHunted,
         }
     }
-
-    const fn status(self) -> ReleaseStatus {
-        match self {
-            Self::NoTracks => ReleaseStatus::NoTracks,
-            Self::NothingWanted => ReleaseStatus::NothingWanted,
-            Self::Complete => ReleaseStatus::Complete,
-            Self::Transferring => ReleaseStatus::Transferring,
-            Self::CandidatesFound => ReleaseStatus::CandidatesFound,
-            Self::Hunting => ReleaseStatus::Hunting,
-            Self::NotHunted => ReleaseStatus::NotHunted,
-        }
-    }
 }
 
 impl AutoScope {
@@ -87,6 +77,8 @@ impl AutoScope {
         }
         self.genre = None;
         self.style = None;
+        // Drop legacy status: stages already gate NotHunted / CandidatesFound.
+        self.status = None;
         self.genres.retain(|value| !value.trim().is_empty());
         self.styles.retain(|value| !value.trim().is_empty());
         self
@@ -100,7 +92,8 @@ impl AutoScope {
         ListQuery {
             scope: Some(Scope::Collection),
             include_wantlist: preferences.auto_include_wantlist,
-            status: scope.status.map(StatusName::status),
+            // Stages filter by status; scope is the library segment only.
+            status: None,
             incomplete: false,
             genre: None,
             genres: scope.genres,
@@ -184,7 +177,10 @@ mod tests {
             ..Default::default()
         };
         let query = scope.query(&Preferences::default());
-        assert_eq!(query.status, Some(ReleaseStatus::NotHunted));
+        assert_eq!(
+            query.status, None,
+            "status is a stage concern, not a scope filter"
+        );
         assert_eq!(query.genres, ["Electronic", "Jazz"]);
         assert_eq!(query.styles, ["House"]);
         assert_eq!(query.decade, Some(Decade::Of(1990)));
@@ -193,5 +189,48 @@ mod tests {
             Some(Letter::Alpha(AsciiUpper::new('B').unwrap()))
         );
         assert_eq!(query.text.as_deref(), Some("tender"));
+    }
+
+    #[test]
+    fn every_saved_status_is_dropped_from_the_query() {
+        let prefs = Preferences::default();
+        let statuses = [
+            None,
+            Some(StatusName::NoTracks),
+            Some(StatusName::NothingWanted),
+            Some(StatusName::Complete),
+            Some(StatusName::Transferring),
+            Some(StatusName::CandidatesFound),
+            Some(StatusName::Hunting),
+            Some(StatusName::NotHunted),
+        ];
+        for status in statuses {
+            let query = AutoScope {
+                status,
+                genres: vec!["Electronic".to_owned()],
+                ..Default::default()
+            }
+            .query(&prefs);
+            assert_eq!(
+                query.status, None,
+                "saved status {status:?} must not filter the auto pass"
+            );
+            assert_eq!(query.genres, ["Electronic"]);
+        }
+    }
+
+    #[test]
+    fn normalizing_clears_legacy_status_so_resave_drops_it() {
+        let scope = AutoScope {
+            status: Some(StatusName::NotHunted),
+            ..Default::default()
+        }
+        .normalized();
+        assert!(scope.status.is_none());
+        assert_eq!(scope, AutoScope::default());
+        assert!(
+            scope_changes(&scope)[0].1.is_none(),
+            "a status-only legacy scope becomes no filter"
+        );
     }
 }

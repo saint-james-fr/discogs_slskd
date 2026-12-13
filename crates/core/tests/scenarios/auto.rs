@@ -311,3 +311,58 @@ fn auto_leaves_a_skipped_release_alone() {
         ReleaseStatus::NothingWanted
     );
 }
+
+/// Legacy scope `status` must not starve a stage. Each saved picker value (and none) still lets Search hunt
+/// then Transfer download — the live footgun was `not_hunted` blocking `DownloadBest`.
+#[test]
+fn legacy_scope_status_does_not_block_search_then_transfer() {
+    use dss_core::settings::auto_scope::{AutoScope, StatusName};
+
+    let statuses = [
+        None,
+        Some(StatusName::NoTracks),
+        Some(StatusName::NothingWanted),
+        Some(StatusName::Complete),
+        Some(StatusName::Transferring),
+        Some(StatusName::CandidatesFound),
+        Some(StatusName::Hunting),
+        Some(StatusName::NotHunted),
+    ];
+
+    for status in statuses {
+        let mut w = World::new();
+        sharing_tender_buttons(&mut w);
+        let id = w.sync(&tender_buttons());
+        w.user().save_preferences(stages(true, true)).unwrap();
+        w.user()
+            .save_auto_scope(AutoScope {
+                status,
+                ..Default::default()
+            })
+            .unwrap();
+
+        let hunt = w.auto_pass(&HEALTHY);
+        assert!(
+            hunt.releases.contains(&id),
+            "Search must still hunt with scope status {status:?}"
+        );
+        w.run_until_idle();
+        assert_eq!(
+            w.view(id).summary.rollup.status(),
+            ReleaseStatus::CandidatesFound,
+            "after hunt, status {status:?}"
+        );
+
+        let download = w.auto_pass(&HEALTHY);
+        assert!(
+            download.releases.contains(&id),
+            "Transfer must still DownloadBest with scope status {status:?}"
+        );
+        w.run_until_idle();
+        assert_eq!(
+            w.view(id).summary.rollup.status(),
+            ReleaseStatus::Complete,
+            "filed after transfer despite scope status {status:?}"
+        );
+    }
+}
