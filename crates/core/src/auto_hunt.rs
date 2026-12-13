@@ -6,16 +6,18 @@ use domain::Input;
 use domain::auto_plan::{Action, Facts, Paused, Plan, plan};
 
 use crate::App;
+use crate::danger::downloading_releases;
 use crate::jobs::Origin;
 use crate::release::HandleError;
 use crate::release::list::{ListQuery, auto_scoped};
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
-/// How many `DownloadBest` one auto pass may start. Remaining `candidates_found` wait for the next
-/// `AUTO_INTERVAL` tick so clearing a starved Transfer scope drains steadily instead of enqueueing
-/// hundreds of `request_transfers` at once (#68). Transfer job slots are 4; this is a small headroom.
-pub const MAX_AUTO_DOWNLOADS_PER_PASS: usize = 8;
+/// How many releases may carry active transfers before Auto stops starting `DownloadBest`.
+/// Counts every in-flight download (user and auto): the transfer slot group is shared.
+/// Without this, a 30s tick while earlier work is still `requested` stacks another burst (#68).
+/// Transfer job slots are 4; eight leaves modest queue headroom without a stampede.
+pub const MAX_AUTO_TRANSFERS_IN_FLIGHT: usize = 8;
 
 /// The facts a pass cannot read from the store: the disk guard's verdict, and whether the configured folders can
 /// be listed. The app supplies the real ones; tests and scratch supply fakes.
@@ -62,12 +64,16 @@ impl App {
         let query = auto_query(&settings);
         let scoped = self.read(move |conn| auto_scoped(conn, &query)).await?;
         let Plan { actions, paused } = plan(facts, &scoped);
+        // Room left under the in-flight ceiling (already-transferring releases count against Auto).
+        let in_flight = self
+            .read(|conn| downloading_releases(conn).map(|ids| ids.len()))
+            .await?;
+        let mut downloads_left = MAX_AUTO_TRANSFERS_IN_FLIGHT.saturating_sub(in_flight);
 
         let mut pass = AutoPass {
             paused,
             ..AutoPass::default()
         };
-        let mut downloads_left = MAX_AUTO_DOWNLOADS_PER_PASS;
         for action in actions {
             let (release, input, is_download) = match action {
                 Action::Hunt(id) => (id, Input::HuntRelease, false),
