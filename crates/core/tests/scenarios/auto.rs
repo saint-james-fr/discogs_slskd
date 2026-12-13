@@ -2,7 +2,7 @@
 
 use domain::auto_plan::Paused;
 use domain::{ReleaseId, ReleaseStatus};
-use dss_core::auto_hunt::{AutoFacts, MAX_AUTO_DOWNLOADS_PER_PASS};
+use dss_core::auto_hunt::{AutoFacts, MAX_AUTO_TRANSFERS_IN_FLIGHT};
 use dss_core::settings::Preferences;
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
@@ -367,29 +367,24 @@ fn legacy_scope_status_does_not_block_search_then_transfer() {
     }
 }
 
-/// #68 slice 3: a backlog of `candidates_found` must not start unbounded `DownloadBest` in one pass.
-#[test]
-fn auto_transfer_admits_downloads_per_pass() {
-    let backlog = MAX_AUTO_DOWNLOADS_PER_PASS + 3;
-    let mut w = World::new();
+/// Sync + hunt a Transfer backlog with unique peer files (no cross-album title matches).
+fn candidates_backlog(w: &mut World, n: usize, discogs_base: i64) -> Vec<ReleaseId> {
     let mut peer = FakePeer::new("burst");
-    let mut ids = Vec::with_capacity(backlog);
-    for i in 0..backlog {
-        // Unique titles per album so peer answers do not cross-match across the backlog.
+    let mut ids = Vec::with_capacity(n);
+    for i in 0..n {
         let t1 = format!("Track{i}a");
         let t2 = format!("Track{i}b");
         let titles = [t1.as_str(), t2.as_str()];
         let folder = format!("Music\\Burst\\Album{i}");
         peer = peer.sharing_album(&folder, &titles, "flac");
         let release = release_tracks(
-            2000 + i64::try_from(i).expect("small backlog"),
+            discogs_base + i64::try_from(i).expect("small backlog"),
             &format!("Burst - Album{i}"),
             &[("1", titles[0]), ("2", titles[1])],
         );
         ids.push(w.sync(&release));
     }
     w.slskd().add_peer(peer);
-
     for &id in &ids {
         w.user().hunt(id).unwrap();
     }
@@ -400,22 +395,30 @@ fn auto_transfer_admits_downloads_per_pass() {
             ReleaseStatus::CandidatesFound
         );
     }
+    ids
+}
+
+/// #68 slice 3: empty in-flight → at most the ceiling starts; leftovers wait for a later pass.
+#[test]
+fn auto_transfer_admits_up_to_in_flight_ceiling() {
+    let backlog = MAX_AUTO_TRANSFERS_IN_FLIGHT + 3;
+    let mut w = World::new();
+    let ids = candidates_backlog(&mut w, backlog, 2000);
 
     w.user().save_preferences(stages(false, true)).unwrap();
+    // World::auto_pass drains jobs, so started releases file and free the ceiling for pass two.
     let first = w.auto_pass(&HEALTHY);
     assert_eq!(
-        first.started as usize, MAX_AUTO_DOWNLOADS_PER_PASS,
-        "one pass starts at most the documented admission cap"
+        first.started as usize, MAX_AUTO_TRANSFERS_IN_FLIGHT,
+        "one pass starts at most the in-flight ceiling when none are already transferring"
     );
-    assert_eq!(first.releases.len(), MAX_AUTO_DOWNLOADS_PER_PASS);
 
-    // World::auto_pass drains jobs, so started releases file; leftovers stay candidates for pass two.
     let unfinished = ids
         .iter()
         .copied()
         .filter(|&id| !first.releases.contains(&id))
         .collect::<Vec<_>>();
-    assert_eq!(unfinished.len(), backlog - MAX_AUTO_DOWNLOADS_PER_PASS);
+    assert_eq!(unfinished.len(), backlog - MAX_AUTO_TRANSFERS_IN_FLIGHT);
     for id in &unfinished {
         assert_eq!(
             w.view(*id).summary.rollup.status(),
@@ -428,6 +431,36 @@ fn auto_transfer_admits_downloads_per_pass() {
     assert_eq!(
         second.started as usize,
         unfinished.len(),
-        "a later pass drains the remainder"
+        "a later pass drains the remainder once in-flight drops"
+    );
+}
+
+/// #68 slice 3: while the ceiling is full of active transfers, Auto must not start another burst.
+#[test]
+fn auto_transfer_holds_while_in_flight_is_full() {
+    let backlog = MAX_AUTO_TRANSFERS_IN_FLIGHT + 4;
+    let mut w = World::new();
+    let _ids = candidates_backlog(&mut w, backlog, 3000);
+    w.user().save_preferences(stages(false, true)).unwrap();
+
+    // Call App::auto_pass directly so jobs stay queued and releases keep active_transfer_count > 0.
+    let first = w
+        .block_on(w.app().auto_pass(&HEALTHY))
+        .expect("first auto pass");
+    assert_eq!(first.started as usize, MAX_AUTO_TRANSFERS_IN_FLIGHT);
+    assert!(
+        first
+            .releases
+            .iter()
+            .all(|&id| w.view(id).summary.rollup.active_transfers > 0),
+        "started releases must count as in-flight before jobs drain"
+    );
+
+    let second = w
+        .block_on(w.app().auto_pass(&HEALTHY))
+        .expect("second auto pass");
+    assert_eq!(
+        second.started, 0,
+        "full in-flight ceiling blocks another DownloadBest burst"
     );
 }
