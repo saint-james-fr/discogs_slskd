@@ -270,7 +270,10 @@ async fn stop_and_delete_use_put_and_delete_on_the_search() {
 
 #[tokio::test]
 async fn statuses_map_to_errors_the_runner_can_act_on() {
-    let not_found = || SlskdError::NotFound(format!("search {}", id()));
+    let not_found = || SlskdError::NotFound {
+        what: format!("search {}", id()),
+        reason: String::new(),
+    };
     let cases = [
         (ResponseTemplate::new(401), SlskdError::Unauthorized),
         (ResponseTemplate::new(404), not_found()),
@@ -406,6 +409,120 @@ async fn a_peer_connection_failure_is_a_peer_offline_transfer() {
     assert_eq!(
         state,
         domain::TransferState::Failed(domain::FailureReason::PeerOffline)
+    );
+}
+
+#[tokio::test]
+async fn enqueue_404_offline_is_peer_offline_not_missing_api() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(
+            ResponseTemplate::new(404).set_body_string(r#""User peer appears to be offline""#),
+        )
+        .mount(&server)
+        .await;
+
+    let state = slskd(&server)
+        .request_download(
+            &domain::TransferId("2291:A".into()),
+            &PeerName("peer".into()),
+            "Music\\peer\\01.flac",
+            47_000_000,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        state,
+        domain::TransferState::Failed(domain::FailureReason::PeerOffline)
+    );
+}
+
+#[tokio::test]
+async fn enqueue_404_without_offline_reason_stays_not_found() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+
+    let error = slskd(&server)
+        .request_download(
+            &domain::TransferId("2291:A".into()),
+            &PeerName("peer".into()),
+            "Music\\peer\\01.flac",
+            47_000_000,
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        SlskdError::NotFound {
+            what,
+            ..
+        } if what == "enqueue download batch"
+    ));
+}
+
+#[tokio::test]
+async fn already_in_progress_attaches_the_existing_batch() {
+    let server = MockServer::start().await;
+    let remote_path = "Music\\peer\\01.flac";
+    let batch_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(ResponseTemplate::new(404).set_body_string("Already in progress"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v0/transfers/downloads"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "username": "peer",
+                "directories": [{
+                    "files": [{
+                        "batchId": batch_id,
+                        "filename": remote_path,
+                        "state": "InProgress",
+                        "bytesTransferred": 99
+                    }]
+                }]
+            }])),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api/v0/transfers/downloads/batches/{batch_id}"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "transfers": [{
+                "filename": remote_path,
+                "state": "InProgress",
+                "bytesTransferred": 150
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let slskd = slskd(&server);
+    let transfer = domain::TransferId("2291:A".into());
+    let state = slskd
+        .request_download(&transfer, &PeerName("peer".into()), remote_path, 47_000_000)
+        .await
+        .unwrap();
+    assert_eq!(
+        state,
+        domain::TransferState::InProgress { bytes: 99 },
+        "attach returns the listed row's state"
+    );
+    assert_eq!(
+        slskd.poll_transfer(&transfer).await.unwrap(),
+        Some(domain::TransferState::InProgress { bytes: 150 }),
+        "TrackedDownload must be set so the monitor can poll"
     );
 }
 

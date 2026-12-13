@@ -16,6 +16,7 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 use tracing::warn;
 
+use super::enqueue_refusal::{self, EnqueueRefusal};
 use super::payload::{self, EnqueueBatchBody, EnqueueFile, EnqueueOptions, SearchBody};
 use super::transfer_state::map_slskd_transfer;
 use super::{
@@ -89,6 +90,75 @@ impl HttpSlskd {
         let what = format!("download batch {batch_id}");
         self.get(&["transfers", "downloads", "batches", batch_id], &what)
             .await
+    }
+
+    /// Map an enqueue failure onto a transfer outcome when the reason is about the peer or an
+    /// already-tracked download; otherwise return the error for the job runner.
+    async fn enqueue_error(
+        &self,
+        transfer: &TransferId,
+        peer: &PeerName,
+        remote_path: &str,
+        error: SlskdError,
+    ) -> Result<TransferState, SlskdError> {
+        let reason = match &error {
+            SlskdError::Unreachable(text) | SlskdError::Refused(text) => text.as_str(),
+            SlskdError::NotFound { reason, .. } => reason.as_str(),
+            // Auth / rate / malformed are not peer enqueue refusals.
+            SlskdError::Unauthorized
+            | SlskdError::NotLoggedIn(_)
+            | SlskdError::RateLimited
+            | SlskdError::Malformed(_) => return Err(error),
+        };
+        match enqueue_refusal::classify(reason) {
+            EnqueueRefusal::PeerOffline => Ok(TransferState::Failed(FailureReason::PeerOffline)),
+            EnqueueRefusal::AlreadyQueued => {
+                match self
+                    .attach_existing_download(transfer, peer, remote_path)
+                    .await
+                {
+                    Ok(Some(state)) => Ok(state),
+                    // slskd said it already has the file, but we cannot see it — fail over rather than
+                    // invent QueuedAtPeer without a TrackedDownload (monitor would TransferLost).
+                    Ok(None) | Err(_) => Ok(TransferState::Failed(FailureReason::TransferLost)),
+                }
+            }
+            EnqueueRefusal::Other => Err(error),
+        }
+    }
+
+    /// Find a live download for this peer+path and start tracking its batch id.
+    async fn attach_existing_download(
+        &self,
+        transfer: &TransferId,
+        peer: &PeerName,
+        remote_path: &str,
+    ) -> Result<Option<TransferState>, SlskdError> {
+        let users: Vec<payload::DownloadUser> =
+            self.get(&["transfers", "downloads"], "downloads").await?;
+        for user in users {
+            if user.username != peer.0 {
+                continue;
+            }
+            for directory in user.directories {
+                for file in directory.files {
+                    if file.filename != remote_path || file.batch_id.is_empty() {
+                        continue;
+                    }
+                    let state = map_slskd_transfer(&file.state, file.bytes_transferred);
+                    self.downloads.lock().await.insert(
+                        transfer.clone(),
+                        TrackedDownload {
+                            batch_id: file.batch_id,
+                            path: remote_path.to_owned(),
+                            misses_404: 0,
+                        },
+                    );
+                    return Ok(Some(state));
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn url(&self, segments: &[&str]) -> Result<Url, SlskdError> {
@@ -191,7 +261,10 @@ async fn check_status(response: Response, what: &str) -> Result<Response, SlskdE
     let reason = payload::reason(&response.text().await.unwrap_or_default());
     Err(match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => SlskdError::Unauthorized,
-        StatusCode::NOT_FOUND => SlskdError::NotFound(what.to_owned()),
+        StatusCode::NOT_FOUND => SlskdError::NotFound {
+            what: what.to_owned(),
+            reason,
+        },
         StatusCode::TOO_MANY_REQUESTS => SlskdError::RateLimited,
         StatusCode::CONFLICT if reason.contains(NOT_LOGGED_IN) => SlskdError::NotLoggedIn(reason),
         status if status.is_server_error() => {
@@ -313,17 +386,8 @@ impl Slskd for HttpSlskd {
             .await
         {
             Ok(response) => response,
-            // slskd answers 500 when it cannot reach the peer. That is the peer's failure, not a dead engine:
-            // record it as such so the release can pick another source instead of retrying this one.
-            Err(SlskdError::Unreachable(text))
-                if text.contains("Failed to connect to user")
-                    || text.contains(
-                        "Failed to establish a direct or indirect message connection",
-                    ) =>
-            {
-                return Ok(TransferState::Failed(FailureReason::PeerOffline));
-            }
-            Err(error) => return Err(error),
+            // Peer failures are transfer outcomes, not job retries: map once here onto PeerOffline.
+            Err(error) => return self.enqueue_error(transfer, peer, remote_path, error).await,
         };
         let body = response
             .bytes()
@@ -338,11 +402,14 @@ impl Slskd for HttpSlskd {
                 .map(|failure| format!("{}: {}", failure.filename, failure.message))
                 .collect::<Vec<_>>()
                 .join("; ");
-            return Err(SlskdError::Refused(if why.is_empty() {
-                "slskd enqueued none of the files".to_owned()
-            } else {
-                why
-            }));
+            if why.is_empty() {
+                return Err(SlskdError::Refused(
+                    "slskd enqueued none of the files".to_owned(),
+                ));
+            }
+            return self
+                .enqueue_error(transfer, peer, remote_path, SlskdError::Refused(why))
+                .await;
         }
         self.downloads.lock().await.insert(
             transfer.clone(),
@@ -380,7 +447,7 @@ impl Slskd for HttpSlskd {
                     file.bytes_transferred,
                 )))
             }
-            Err(SlskdError::NotFound(_)) => {
+            Err(SlskdError::NotFound { .. }) => {
                 row.misses_404 = next_misses(row.misses_404);
                 if should_fail_transfer(row.misses_404) {
                     Ok(Some(TransferState::Failed(FailureReason::TransferLost)))
@@ -408,7 +475,7 @@ impl Slskd for HttpSlskd {
             .await
         {
             // Already gone is the outcome cancel wants.
-            Ok(_) | Err(SlskdError::NotFound(_)) => Ok(()),
+            Ok(_) | Err(SlskdError::NotFound { .. }) => Ok(()),
             Err(error) => Err(error),
         }
     }

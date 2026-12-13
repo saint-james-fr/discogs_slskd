@@ -236,6 +236,26 @@ pub(super) struct DownloadTransfer {
     pub state: String,
     #[serde(default, deserialize_with = "null_as_default")]
     pub bytes_transferred: u64,
+    /// Present on `GET /transfers/downloads` rows; absent on batch poll payloads.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub batch_id: String,
+}
+
+/// One peer's download tree from `GET /transfers/downloads` (attach an already-queued file).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DownloadUser {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub username: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub directories: Vec<DownloadDirectory>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DownloadDirectory {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub files: Vec<DownloadTransfer>,
 }
 
 /// slskd writes an error's reason as a JSON string; anything else is shown as sent, cut short.
