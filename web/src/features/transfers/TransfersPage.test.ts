@@ -99,6 +99,18 @@ it("counts and splits transfers by the tab that means them, each tab its own add
   expect(list.queryByText(/2 from flac-b/)).toBeNull();
 });
 
+it("draws a bar only once bytes are moving, not while a file waits at a peer", async () => {
+  const rows = [row({ id: 5, status: "transferring" })];
+  mockApp({
+    listReleases: () => page(rows, rows.length),
+    getRelease: ({ releaseId }) => releaseView(releaseId, [queuedTransfer]),
+  });
+  await renderApp("/transfers?tab=queued");
+
+  expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
 it("gives each empty tab its own words", async () => {
   mockApp({ listReleases: () => page([]) });
   const { router } = await renderApp("/transfers");

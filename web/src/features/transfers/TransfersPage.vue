@@ -159,7 +159,10 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           <template #meta>
             <span class="flex min-w-0 items-center gap-md max-shell:flex-wrap">
               <span class="min-w-0 truncate">{{ transferLine(line.transfer) }}</span>
+              <!-- Only once bytes are moving: a queued file has no percentage, and an indeterminate rail beside
+                   "Queued at peer" reads as stalled progress. The line's own words say what it is waiting for. -->
               <UiProgress
+                v-if="line.transfer.state.kind === 'in_progress'"
                 variant="bar"
                 class="w-[120px] shrink-0 max-shell:w-full"
                 :label="`${line.transfer.position} from ${line.transfer.peer}`"
