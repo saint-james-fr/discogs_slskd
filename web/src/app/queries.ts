@@ -1,4 +1,4 @@
-import { QueryClient, queryOptions, useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, QueryClient, queryOptions, useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 
 import { commands, type ListRequest, type QualityTierDto } from "@/shared/ipc";
@@ -104,6 +104,12 @@ export const autoQuery = queryOptions({
 export const createQueryClient = () =>
   new QueryClient({
     defaultOptions: {
-      queries: { staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false, retry: false },
+      queries: {
+        staleTime: Number.POSITIVE_INFINITY,
+        refetchOnWindowFocus: false,
+        retry: false,
+        // A notice invalidation refetches in the background; the last good page stays on screen.
+        placeholderData: keepPreviousData,
+      },
     },
   });

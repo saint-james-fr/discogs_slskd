@@ -37,6 +37,10 @@ const releases = useQuery({
   queryFn: ({ queryKey }) => commands.listReleases(queryKey[2]),
 });
 
+/** First load only: refetches keep the previous tab's rows via the global placeholder. */
+const huntsLoading = computed(() => releases.isLoading.value);
+const huntsBusy = computed(() => huntsLoading.value || releases.isFetching.value);
+
 /**
  * The candidates list, always: it is the all-green tab's rows and the source of its count, even while another tab
  * is open. On the two candidates tabs this is the same query key, so vue-query serves it without a second fetch.
@@ -169,7 +173,7 @@ const rowGrid =
 </script>
 
 <template>
-  <section class="hunts grid gap-lg" aria-labelledby="hunts-title" :aria-busy="releases.isPending.value">
+  <section class="hunts grid gap-lg" aria-labelledby="hunts-title" :aria-busy="huntsBusy">
     <UiPageHeader
       eyebrow="Hunt"
       title="Active hunts"
@@ -185,7 +189,7 @@ const rowGrid =
       title="Could not load the hunts"
       :body="errorMessage(releases.error.value)"
     />
-    <UiSkeleton v-else-if="releases.isPending.value" shape="row" :lines="3" />
+    <UiSkeleton v-else-if="huntsLoading" shape="row" :lines="3" />
     <UiEmptyState v-else-if="shown.length === 0" icon="search" :title="emptyTitle" :body="emptyBody" />
     <ul v-else class="rows m-0 grid list-none divide-y divide-line p-0" :aria-label="listLabel">
       <li v-for="release in shown" :key="release.id">
