@@ -2,7 +2,7 @@
 
 use domain::auto_plan::Paused;
 use domain::{ReleaseId, ReleaseStatus};
-use dss_core::auto_hunt::AutoFacts;
+use dss_core::auto_hunt::{AutoFacts, MAX_AUTO_DOWNLOADS_PER_PASS};
 use dss_core::settings::Preferences;
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
@@ -365,4 +365,69 @@ fn legacy_scope_status_does_not_block_search_then_transfer() {
             "filed after transfer despite scope status {status:?}"
         );
     }
+}
+
+/// #68 slice 3: a backlog of `candidates_found` must not start unbounded `DownloadBest` in one pass.
+#[test]
+fn auto_transfer_admits_downloads_per_pass() {
+    let backlog = MAX_AUTO_DOWNLOADS_PER_PASS + 3;
+    let mut w = World::new();
+    let mut peer = FakePeer::new("burst");
+    let mut ids = Vec::with_capacity(backlog);
+    for i in 0..backlog {
+        // Unique titles per album so peer answers do not cross-match across the backlog.
+        let t1 = format!("Track{i}a");
+        let t2 = format!("Track{i}b");
+        let titles = [t1.as_str(), t2.as_str()];
+        let folder = format!("Music\\Burst\\Album{i}");
+        peer = peer.sharing_album(&folder, &titles, "flac");
+        let release = release_tracks(
+            2000 + i64::try_from(i).expect("small backlog"),
+            &format!("Burst - Album{i}"),
+            &[("1", titles[0]), ("2", titles[1])],
+        );
+        ids.push(w.sync(&release));
+    }
+    w.slskd().add_peer(peer);
+
+    for &id in &ids {
+        w.user().hunt(id).unwrap();
+    }
+    w.run_until_idle();
+    for &id in &ids {
+        assert_eq!(
+            w.view(id).summary.rollup.status(),
+            ReleaseStatus::CandidatesFound
+        );
+    }
+
+    w.user().save_preferences(stages(false, true)).unwrap();
+    let first = w.auto_pass(&HEALTHY);
+    assert_eq!(
+        first.started as usize, MAX_AUTO_DOWNLOADS_PER_PASS,
+        "one pass starts at most the documented admission cap"
+    );
+    assert_eq!(first.releases.len(), MAX_AUTO_DOWNLOADS_PER_PASS);
+
+    // World::auto_pass drains jobs, so started releases file; leftovers stay candidates for pass two.
+    let unfinished = ids
+        .iter()
+        .copied()
+        .filter(|&id| !first.releases.contains(&id))
+        .collect::<Vec<_>>();
+    assert_eq!(unfinished.len(), backlog - MAX_AUTO_DOWNLOADS_PER_PASS);
+    for id in &unfinished {
+        assert_eq!(
+            w.view(*id).summary.rollup.status(),
+            ReleaseStatus::CandidatesFound,
+            "unadmitted release {id:?} waits"
+        );
+    }
+
+    let second = w.auto_pass(&HEALTHY);
+    assert_eq!(
+        second.started as usize,
+        unfinished.len(),
+        "a later pass drains the remainder"
+    );
 }
