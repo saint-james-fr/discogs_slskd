@@ -94,9 +94,9 @@ it("counts and splits transfers by the tab that means them, each tab its own add
 
   // The tab is in the address, so a link to "what is queued" is a real link.
   expect(router.currentRoute.value.query).toEqual({ tab: "queued" });
-  const list = within(await screen.findByRole("list"));
-  expect(list.queryByText(/1 from flac-a/)).toBeTruthy();
-  expect(list.queryByText(/2 from flac-b/)).toBeNull();
+  // The rows, not the <ul>: tests stub TransitionGroup, which renders the tag only in the browser.
+  expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
+  expect(screen.queryByText(/2 from flac-b/)).toBeNull();
 });
 
 it("draws a bar only once bytes are moving, not while a file waits at a peer", async () => {
