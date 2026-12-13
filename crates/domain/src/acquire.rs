@@ -13,7 +13,7 @@ use crate::peer::PeerFilters;
 use crate::release::{Release, TrackOutcome, Transfer, TransferState};
 use crate::search::{RankRules, rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
-use crate::values::{FileId, PeerName, Position, TransferId};
+use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
 
 /// Why a wanted, missing track has no source in the release page's plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,7 +132,7 @@ fn remote_path_for(
         .ok_or(Rejected::NothingToDownload(DownloadBlocked::SourceChanged))
 }
 
-fn reject_peer(release: &mut Release, peer: &PeerName, at: crate::values::Timestamp) {
+fn reject_peer(release: &mut Release, peer: &PeerName, at: Timestamp) {
     for source in &mut release.sources {
         if source.peer == *peer {
             source.rejected_at = Some(at);
@@ -867,11 +867,12 @@ pub(crate) fn local_file_filed(
     file: FileId,
     album_folder: &str,
     path: &str,
+    now: Timestamp,
 ) -> Result<Decision, Rejected> {
     if release.track(position).is_none() {
         return Err(Rejected::UnknownTrack(position.clone()));
     }
-    Ok(filed(release, position, file, album_folder, path))
+    Ok(filed(release, position, file, album_folder, path, now))
 }
 
 fn filed(
@@ -880,6 +881,7 @@ fn filed(
     file: FileId,
     album_folder: &str,
     path: &str,
+    now: Timestamp,
 ) -> Decision {
     let mut next = release.clone();
     for track in &mut next.tracks {
@@ -895,6 +897,9 @@ fn filed(
     if next.library_folder.is_none() {
         next.library_folder = Some(album_folder.to_owned());
     }
+    // The Library's "Last finished" sort reads this: it moves on every filing, so a release still missing tracks
+    // keeps the time its newest file landed rather than the one that completed the album.
+    next.last_filed_at = Some(now);
     // The folder just gained a file and can carry its cover now. Waiting for the last wanted track left an album
     // stuck behind one missing track without art indefinitely; a folder pass is idempotent, so it runs on every
     // filing and covers each file as it lands. A job, not a write here: the cover fetches an image and runs ffmpeg.
@@ -924,6 +929,7 @@ pub(crate) fn track_filed(
     file: FileId,
     album_folder: &str,
     path: &str,
+    now: Timestamp,
 ) -> Result<Decision, Rejected> {
     let Some(transfer_index) = release
         .transfers
@@ -955,6 +961,9 @@ pub(crate) fn track_filed(
     if next.library_folder.is_none() {
         next.library_folder = Some(album_folder.to_owned());
     }
+    // The Library's "Last finished" sort reads this: it moves on every filing, so a release still missing tracks
+    // keeps the time its newest file landed rather than the one that completed the album.
+    next.last_filed_at = Some(now);
 
     // The folder can carry its cover as soon as it holds this file: no waiting for the album to complete, or one
     // stalled track leaves the folder artless for as long as the retry takes. The pass is idempotent.

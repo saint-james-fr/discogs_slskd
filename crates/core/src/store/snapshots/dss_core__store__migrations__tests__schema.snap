@@ -32,6 +32,9 @@ CREATE INDEX releases_by_added ON releases (added_at IS NULL, added_at DESC, art
 
 CREATE INDEX releases_by_artist ON releases (artist COLLATE NOCASE, title COLLATE NOCASE, id);
 
+CREATE INDEX releases_by_finished
+    ON releases (last_filed_at IS NULL, last_filed_at DESC, artist COLLATE NOCASE, id);
+
 CREATE INDEX releases_by_status ON releases (status);
 
 CREATE INDEX releases_by_title ON releases (title COLLATE NOCASE, artist COLLATE NOCASE, id);
@@ -147,7 +150,7 @@ CREATE TABLE releases (
     source_count          INTEGER NOT NULL CHECK (source_count >= 0),
     status        TEXT NOT NULL CHECK (status IN
         ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'candidates_found', 'hunting',
-         'not_hunted')), library_path TEXT, skipped_at INTEGER, hunt_paused_at INTEGER, download_requested_at INTEGER,
+         'not_hunted')), library_path TEXT, skipped_at INTEGER, hunt_paused_at INTEGER, download_requested_at INTEGER, last_filed_at INTEGER,
     CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL)),
     CHECK ((last_search_at IS NULL) = (last_search_query IS NULL)
        AND (last_search_at IS NULL) = (last_search_found IS NULL))

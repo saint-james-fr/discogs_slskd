@@ -31,6 +31,9 @@ pub struct Release {
     pub query_memory: Option<QueryMemory>,
     /// Absolute album folder once the first track is filed (`Artist - Album` or `… [id]`).
     pub library_folder: Option<String>,
+    /// When a track last landed in the library: a finished download, or a file the folder already held. It keeps
+    /// moving while the album is still incomplete, which is what the Library's "Last finished" sort reads.
+    pub last_filed_at: Option<Timestamp>,
     /// The user asked for this release to download (or a manual pick started one). A release search that runs
     /// after a source failed may then hand the release to the best new source without another click.
     pub download_requested_at: Option<Timestamp>,
@@ -237,6 +240,7 @@ impl Release {
             last_search: None,
             query_memory: None,
             library_folder: None,
+            last_filed_at: None,
             download_requested_at: None,
         }
     }

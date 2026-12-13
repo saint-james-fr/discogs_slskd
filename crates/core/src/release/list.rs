@@ -56,6 +56,10 @@ pub enum SortKey {
     Added,
     /// Least recently added to Discogs first.
     AddedAsc,
+    /// Most recent filing first: when a track last landed in the library, an incomplete album included.
+    Finished,
+    /// Oldest filing first, never-filed last.
+    FinishedAsc,
     /// Most recently searched first, never-searched last: how you find what the app gave up on.
     Searched,
     /// Least recently searched first, never-searched last.
@@ -508,6 +512,12 @@ const fn order_by(sort: SortKey) -> &'static str {
         SortKey::YearAsc => "r.year IS NULL, r.year ASC, r.artist COLLATE NOCASE, r.id",
         SortKey::Added => "r.added_at IS NULL, r.added_at DESC, r.artist COLLATE NOCASE, r.id",
         SortKey::AddedAsc => "r.added_at IS NULL, r.added_at ASC, r.artist COLLATE NOCASE, r.id",
+        SortKey::Finished => {
+            "r.last_filed_at IS NULL, r.last_filed_at DESC, r.artist COLLATE NOCASE, r.id"
+        }
+        SortKey::FinishedAsc => {
+            "r.last_filed_at IS NULL, r.last_filed_at ASC, r.artist COLLATE NOCASE, r.id"
+        }
         SortKey::Searched => {
             "r.last_search_at IS NULL, r.last_search_at DESC, r.artist COLLATE NOCASE, r.id"
         }

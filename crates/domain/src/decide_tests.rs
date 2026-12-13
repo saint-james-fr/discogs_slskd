@@ -889,5 +889,54 @@ fn unticking_the_last_missing_track_ends_the_hunt_and_a_retick_can_hunt_again() 
     );
 }
 
+#[test]
+fn each_filing_moves_last_filed_at_on_an_album_still_missing_tracks() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2", "3"])
+        .transfer("1:1", "1", "keeper", TransferState::Completed)
+        .transfer("1:2", "2", "keeper", TransferState::Completed)
+        .build()
+        .unwrap();
+    let first = decide(
+        &release,
+        Input::TrackFiled {
+            transfer: TransferId("1:1".into()),
+            position: Position("1".into()),
+            file: FileId(42),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Track 1.flac".into(),
+        },
+        &Context {
+            now: Timestamp(100),
+            ..now_ctx()
+        },
+    )
+    .unwrap();
+    let second = decide(
+        &first.release,
+        Input::TrackFiled {
+            transfer: TransferId("1:2".into()),
+            position: Position("2".into()),
+            file: FileId(43),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Track 2.flac".into(),
+        },
+        &Context {
+            now: Timestamp(200),
+            ..now_ctx()
+        },
+    )
+    .unwrap();
+    assert!(
+        second.release.wanted_missing().next().is_some(),
+        "track 3 is still missing"
+    );
+    assert_eq!(
+        second.release.last_filed_at,
+        Some(Timestamp(200)),
+        "an incomplete album keeps the time its newest file landed"
+    );
+}
+
 #[path = "decide_tests/folders.rs"]
 mod folders;

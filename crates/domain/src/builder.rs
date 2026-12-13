@@ -107,6 +107,13 @@ impl ReleaseBuilder {
         self
     }
 
+    /// When the release's newest file landed: the Library's "Last finished" sort. Set by a filing at runtime; a test
+    /// that only marks a track filed says nothing about when it happened, so it sets this itself.
+    pub fn last_filed_at(mut self, at: Timestamp) -> Self {
+        self.release.last_filed_at = Some(at);
+        self
+    }
+
     pub fn hunting(mut self, since: Timestamp) -> Self {
         self.release.hunt = HuntState::Hunting { since };
         self

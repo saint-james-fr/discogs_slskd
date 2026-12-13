@@ -1,5 +1,5 @@
 /** One select's worth of sort keys: field and direction together, as the library list uses. */
-export const RELEASE_SORT_FIELDS = ["artist", "title", "year", "added", "searched"] as const;
+export const RELEASE_SORT_FIELDS = ["artist", "title", "year", "added", "finished", "searched"] as const;
 
 export type ReleaseSortField = (typeof RELEASE_SORT_FIELDS)[number];
 
@@ -13,6 +13,7 @@ export const SORT_DEFAULTS: Record<ReleaseSortField, SortDirection> = {
   title: "asc",
   year: "desc",
   added: "desc",
+  finished: "desc",
   searched: "desc",
 };
 
@@ -22,6 +23,7 @@ const sortLabels: Record<ReleaseSortField, Record<SortDirection, string>> = {
   title: { asc: "Title (A–Z)", desc: "Title (Z–A)" },
   year: { asc: "Year (oldest)", desc: "Year (newest)" },
   added: { asc: "Added to Discogs (oldest)", desc: "Added to Discogs (newest)" },
+  finished: { asc: "Last download finished (oldest)", desc: "Last download finished (newest)" },
   searched: { asc: "Last searched (oldest)", desc: "Last searched (newest)" },
 };
 
@@ -86,6 +88,7 @@ export const compareReleaseRows = (
         return compareSearched(left.lastSearchedAt, right.lastSearchedAt);
       case "year":
       case "added":
+      case "finished":
         return 0;
       default: {
         const unhandled: never = field;

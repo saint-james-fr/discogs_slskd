@@ -194,6 +194,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
         catalog(),
         scope(),
         prop::option::of(timestamp()),
+        prop::option::of(timestamp()),
         any::<bool>(),
         prop::option::of(timestamp()),
         prop::collection::vec(track_seed(), 6),
@@ -207,6 +208,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                 catalog,
                 scope,
                 added_at,
+                last_filed_at,
                 fetched,
                 hunting,
                 seeds,
@@ -266,6 +268,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                     scope,
                     added_at,
                     hunt,
+                    last_filed_at,
                     skipped_at: None,
                     hunt_paused_at: None,
                     sources: sources

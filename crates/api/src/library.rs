@@ -82,6 +82,8 @@ pub enum SortDto {
     YearAsc,
     Added,
     AddedAsc,
+    Finished,
+    FinishedAsc,
     Searched,
     SearchedAsc,
 }
@@ -202,6 +204,8 @@ pub fn list_query(request: ListRequest) -> Result<ListQuery, CommandError> {
             SortDto::YearAsc => SortKey::YearAsc,
             SortDto::Added => SortKey::Added,
             SortDto::AddedAsc => SortKey::AddedAsc,
+            SortDto::Finished => SortKey::Finished,
+            SortDto::FinishedAsc => SortKey::FinishedAsc,
             SortDto::Searched => SortKey::Searched,
             SortDto::SearchedAsc => SortKey::SearchedAsc,
         },

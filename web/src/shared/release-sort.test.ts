@@ -10,6 +10,13 @@ it("names artist and title sorts the way the library list does", () => {
   expect(labels).toContain("Title (Z–A)");
 });
 
+it("names the last-finished sort by its two directions", () => {
+  expect(sortOptionsForFields(["finished"]).map((option) => option.label)).toEqual([
+    "Last download finished (oldest)",
+    "Last download finished (newest)",
+  ]);
+});
+
 it("orders by artist Z–A when asked", () => {
   const rows = [
     { artist: "Broadcast", title: "A" },

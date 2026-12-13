@@ -88,6 +88,17 @@ it("offers the two reference sort keys the store already has columns for", () =>
   expect(SORTS).toContain("searched");
 });
 
+it("maps Last finished to the store's finished keys in both directions", () => {
+  const newest = { ...DEFAULT_FILTERS, sort: "finished", direction: "desc" } as const;
+  const oldest = { ...DEFAULT_FILTERS, sort: "finished", direction: "asc" } as const;
+
+  expect(SORTS).toContain("finished");
+  expect(listRequest(newest).sort).toBe("finished");
+  expect(listRequest(oldest).sort).toBe("finished_asc");
+  expect(libraryQuery(oldest)).toEqual({ sort: "finished", dir: "asc" });
+  expect(parseLibraryQuery({ sort: "finished", dir: "asc" })).toEqual(oldest);
+});
+
 it("encodes field and direction as one order value and rejects anything else", () => {
   expect(sortParam("year", "asc")).toBe("year:asc");
   expect(parseSortParam("year:asc")).toEqual({ sort: "year", direction: "asc" });
