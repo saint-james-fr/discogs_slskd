@@ -54,6 +54,7 @@ pub struct World {
     pub(crate) slskd: Arc<FakeSlskd>,
     pub(crate) volumes: Arc<FakeVolumes>,
     pub(crate) library: Arc<FakeLibraryFs>,
+    pub(crate) tagger: Arc<FakeTagger>,
     pub(crate) secrets: Arc<MemorySecrets>,
     pub(crate) runner: Runner<WorldExecutor>,
     pub(crate) ran: mpsc::UnboundedReceiver<JobPayload>,
@@ -161,7 +162,7 @@ impl World {
             executor_volumes,
             executor_library,
             executor_space,
-            shared_tagger(tagger),
+            shared_tagger(Arc::clone(&tagger)),
         ));
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
@@ -175,6 +176,7 @@ impl World {
             slskd,
             volumes,
             library,
+            tagger,
             secrets,
             runner,
             ran,
@@ -201,6 +203,11 @@ impl World {
 
     pub fn slskd(&self) -> &FakeSlskd {
         &self.slskd
+    }
+
+    /// The tagger the file job uses: fail it to make a downloaded container unreadable.
+    pub fn tagger(&self) -> &FakeTagger {
+        &self.tagger
     }
 
     /// Paths written under the configured library root (on-disk filing in scenarios).

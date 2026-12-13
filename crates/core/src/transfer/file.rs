@@ -96,6 +96,21 @@ pub async fn run_file_track(
             // The decision failed the track over; this job is done either way.
             return Ok(());
         }
+        // The bytes arrived but the library cannot read them: the tagger could not parse or repair the container.
+        // That is the source's file, not a transient write, so the track fails over instead of being downloaded
+        // again — the same outcome a size contradiction gets.
+        Err(LibraryError::Io(error)) if error.kind() == std::io::ErrorKind::InvalidData => {
+            app.handle(
+                release_id,
+                Input::TransferObserved {
+                    transfer: transfer_id,
+                    state: domain::TransferState::Failed(domain::FailureReason::FileUnusable),
+                },
+                job.origin,
+            )
+            .await?;
+            return Ok(());
+        }
         Err(other) => return Err(JobError::retry(STORE_RETRY, other)),
     };
 

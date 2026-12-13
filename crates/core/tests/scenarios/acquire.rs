@@ -440,3 +440,42 @@ fn the_plan_picks_the_best_file_per_track_and_runs_as_shown() {
 
     assert_eq!(w.view(id).summary.rollup.filed, 3);
 }
+
+/// A file that arrives but cannot be read (the tagger could not parse or repair the container) is a source
+/// failure, not a download to repeat: the track fails over — or waits on its retry ladder — and the peer is
+/// rejected for the release. This is the other half of #68's filing-under-load report.
+#[test]
+fn an_unusable_file_fails_over_instead_of_being_downloaded_again() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&tender_buttons());
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+
+    // The bytes arrive, but the library cannot read the container.
+    w.tagger().fail_with(std::io::ErrorKind::InvalidData);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 0, "nothing was filed");
+    assert!(
+        view.candidates.is_empty(),
+        "the source's file is unusable, so the peer is rejected for this release"
+    );
+    assert!(
+        view.active_transfers.is_empty(),
+        "the failed transfer is not left active"
+    );
+    let track = view
+        .tracks
+        .iter()
+        .find(|track| track.position.0 == "1")
+        .expect("the track exists");
+    assert!(
+        track.retry.is_some_and(|retry| retry.next_try_at.is_some()),
+        "the track waits on the retry ladder instead of being downloaded again"
+    );
+}

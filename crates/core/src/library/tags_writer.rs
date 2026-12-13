@@ -14,7 +14,7 @@
 //! Cover art is written by `library::cover` (it already works and is a separate concern), so this writer leaves any
 //! embedded picture alone rather than clearing it: `lofty` replaces only the fields it is given.
 
-use std::io::Error;
+use std::io::{Error, ErrorKind};
 use std::path::Path;
 
 use lofty::config::WriteOptions;
@@ -46,8 +46,16 @@ where
     match write_once(path, patch) {
         Ok(()) => Ok(()),
         Err(first) => {
+            // A file the reader cannot parse is content, not I/O: the caller may fail the track over to another
+            // source. A write that failed for another reason (a full disk, a permission) stays an ordinary I/O error.
+            let unreadable = first.kind() == ErrorKind::InvalidData;
             repair(path).map_err(|repair_error| {
-                Error::other(format!("{first}; the repair failed too: {repair_error}"))
+                let message = format!("{first}; the repair failed too: {repair_error}");
+                if unreadable {
+                    Error::new(ErrorKind::InvalidData, message)
+                } else {
+                    Error::other(message)
+                }
             })?;
             write_once(path, patch)
         }
@@ -56,9 +64,9 @@ where
 
 fn write_once(path: &Path, patch: &TagPatch) -> Result<(), Error> {
     let mut tagged = Probe::open(path)
-        .map_err(Error::other)?
+        .map_err(|error| Error::new(ErrorKind::InvalidData, error))?
         .read()
-        .map_err(Error::other)?;
+        .map_err(|error| Error::new(ErrorKind::InvalidData, error))?;
     // No tag yet: one of the file's own kind, so FLAC gets Vorbis comments and MP3 gets ID3.
     if tagged.primary_tag().is_none() {
         let kind = tagged.primary_tag_type();
@@ -104,16 +112,19 @@ fn repair_container(path: &Path) -> Result<(), Error> {
     }
     if !copied.success() {
         drop(std::fs::remove_file(&temp));
-        return Err(Error::other(format!(
-            "{} could not remux the file",
-            ffmpeg.display()
-        )));
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            format!("{} could not remux the file", ffmpeg.display()),
+        ));
     }
     // The repaired file must read before it replaces the original: a repair that produces another unreadable file
     // would lose the track entirely.
     if Probe::open(&temp).and_then(Probe::read).is_err() {
         drop(std::fs::remove_file(&temp));
-        return Err(Error::other("the remuxed file does not read back"));
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "the remuxed file does not read back",
+        ));
     }
     std::fs::rename(&temp, path).map_err(Error::other)
 }

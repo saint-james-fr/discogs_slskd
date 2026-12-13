@@ -38,6 +38,7 @@ pub(super) fn peer_signals_for_failure(
         | FailureReason::TransferLost
         | FailureReason::SizeCheckFailed
         | FailureReason::LibraryWrite
-        | FailureReason::EngineUnreachable => Vec::new(),
+        | FailureReason::EngineUnreachable
+        | FailureReason::FileUnusable => Vec::new(),
     }
 }
