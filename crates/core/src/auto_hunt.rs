@@ -6,18 +6,16 @@ use domain::Input;
 use domain::auto_plan::{Action, Facts, Paused, Plan, plan};
 
 use crate::App;
-use crate::danger::downloading_releases;
 use crate::jobs::Origin;
 use crate::release::HandleError;
-use crate::release::list::{ListQuery, auto_scoped};
+use crate::release::list::{ListQuery, active_downloading_release_count, auto_scoped};
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
-/// How many releases may carry active transfers before Auto stops starting `DownloadBest`.
-/// Counts every in-flight download (user and auto): the transfer slot group is shared.
-/// Without this, a 30s tick while earlier work is still `requested` stacks another burst (#68).
+/// Auto will not start `DownloadBest` while this many releases (user and auto) already carry active transfers.
+/// Without a ceiling, each 30s tick stacks another burst while earlier work is still `requested` (#68).
 /// Transfer job slots are 4; eight leaves modest queue headroom without a stampede.
-pub const MAX_AUTO_TRANSFERS_IN_FLIGHT: usize = 8;
+pub const AUTO_TRANSFER_IN_FLIGHT_CEILING: usize = 8;
 
 /// The facts a pass cannot read from the store: the disk guard's verdict, and whether the configured folders can
 /// be listed. The app supplies the real ones; tests and scratch supply fakes.
@@ -34,6 +32,7 @@ fn auto_query(settings: &crate::settings::Settings) -> ListQuery {
     // The saved filter is the scope (story 7.2); an empty one is the whole collection.
     crate::settings::auto_scope::read_scope(settings).query(&settings.preferences)
 }
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AutoPass {
     /// Releases a stage started work on.
@@ -62,37 +61,54 @@ impl App {
             },
         };
         let query = auto_query(&settings);
-        let scoped = self.read(move |conn| auto_scoped(conn, &query)).await?;
-        let Plan { actions, paused } = plan(facts, &scoped);
-        // Room left under the in-flight ceiling (already-transferring releases count against Auto).
-        let in_flight = self
-            .read(|conn| downloading_releases(conn).map(|ids| ids.len()))
+        let (scoped, in_flight) = self
+            .read(move |conn| {
+                Ok((
+                    auto_scoped(conn, &query)?,
+                    active_downloading_release_count(conn)?,
+                ))
+            })
             .await?;
-        let mut downloads_left = MAX_AUTO_TRANSFERS_IN_FLIGHT.saturating_sub(in_flight);
+        let Plan { actions, paused } = plan(facts, &scoped);
+        let mut downloads_left = AUTO_TRANSFER_IN_FLIGHT_CEILING.saturating_sub(in_flight);
 
         let mut pass = AutoPass {
             paused,
             ..AutoPass::default()
         };
-        for action in actions {
-            let (release, input, is_download) = match action {
-                Action::Hunt(id) => (id, Input::HuntRelease, false),
-                Action::DownloadBest(id) => {
-                    if downloads_left == 0 {
-                        continue;
-                    }
-                    (id, Input::DownloadBest, true)
-                }
+        // `plan` emits every hunt before any download.
+        for action in &actions {
+            let Action::Hunt(release) = action else {
+                continue;
             };
-            match self.handle(release, input, Origin::Auto).await {
+            match self
+                .handle(*release, Input::HuntRelease, Origin::Auto)
+                .await
+            {
                 Ok(()) => {
                     pass.started += 1;
-                    pass.releases.push(release);
-                    if is_download {
-                        downloads_left -= 1;
-                    }
+                    pass.releases.push(*release);
                 }
-                // The release moved on between the query and the decision: nothing to do, not an error.
+                Err(HandleError::Rejected(_) | HandleError::UnknownRelease(_)) => {}
+                Err(HandleError::Store(error)) => return Err(error),
+            }
+        }
+        for action in &actions {
+            let Action::DownloadBest(release) = action else {
+                continue;
+            };
+            if downloads_left == 0 {
+                break;
+            }
+            match self
+                .handle(*release, Input::DownloadBest, Origin::Auto)
+                .await
+            {
+                Ok(()) => {
+                    pass.started += 1;
+                    pass.releases.push(*release);
+                    downloads_left -= 1;
+                }
                 Err(HandleError::Rejected(_) | HandleError::UnknownRelease(_)) => {}
                 Err(HandleError::Store(error)) => return Err(error),
             }
@@ -103,6 +119,9 @@ impl App {
 
 /// What a pass would start now, and why it would start nothing. Pure planning applied to the store's rows, so the
 /// page can say "2 hunts, 1 download" without starting either.
+///
+/// `auto_pass` may start fewer downloads than listed here when
+/// [`AUTO_TRANSFER_IN_FLIGHT_CEILING`] is already full; hunts are not capped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutoPreview {
     pub hunts: Vec<domain::ReleaseId>,

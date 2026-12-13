@@ -356,6 +356,26 @@ pub fn auto_scoped(
         .collect()
 }
 
+/// How many releases still have at least one active transfer. Matches `releases.active_transfer_count`.
+pub fn active_downloading_release_count(conn: &Connection) -> Result<usize, StoreError> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM releases WHERE active_transfer_count > 0",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(usize::try_from(count).unwrap_or(usize::MAX))
+}
+
+/// Id of every release with an active transfer, stable order for bulk cancel.
+pub(crate) fn downloading_release_ids(conn: &Connection) -> Result<Vec<ReleaseId>, StoreError> {
+    let mut statement =
+        conn.prepare_cached("SELECT id FROM releases WHERE active_transfer_count > 0 ORDER BY id")?;
+    statement
+        .query_map([], |row| row.get(0).map(ReleaseId))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(StoreError::from)
+}
+
 /// Releases counted per scope, status and decade, under the other filters.
 #[derive(Debug)]
 struct Cell {

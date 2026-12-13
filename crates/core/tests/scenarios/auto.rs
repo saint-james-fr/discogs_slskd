@@ -2,7 +2,7 @@
 
 use domain::auto_plan::Paused;
 use domain::{ReleaseId, ReleaseStatus};
-use dss_core::auto_hunt::{AutoFacts, MAX_AUTO_TRANSFERS_IN_FLIGHT};
+use dss_core::auto_hunt::{AUTO_TRANSFER_IN_FLIGHT_CEILING, AutoFacts};
 use dss_core::settings::Preferences;
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
@@ -401,7 +401,7 @@ fn candidates_backlog(w: &mut World, n: usize, discogs_base: i64) -> Vec<Release
 /// #68 slice 3: empty in-flight → at most the ceiling starts; leftovers wait for a later pass.
 #[test]
 fn auto_transfer_admits_up_to_in_flight_ceiling() {
-    let backlog = MAX_AUTO_TRANSFERS_IN_FLIGHT + 3;
+    let backlog = AUTO_TRANSFER_IN_FLIGHT_CEILING + 3;
     let mut w = World::new();
     let ids = candidates_backlog(&mut w, backlog, 2000);
 
@@ -409,7 +409,7 @@ fn auto_transfer_admits_up_to_in_flight_ceiling() {
     // World::auto_pass drains jobs, so started releases file and free the ceiling for pass two.
     let first = w.auto_pass(&HEALTHY);
     assert_eq!(
-        first.started as usize, MAX_AUTO_TRANSFERS_IN_FLIGHT,
+        first.started as usize, AUTO_TRANSFER_IN_FLIGHT_CEILING,
         "one pass starts at most the in-flight ceiling when none are already transferring"
     );
 
@@ -418,7 +418,7 @@ fn auto_transfer_admits_up_to_in_flight_ceiling() {
         .copied()
         .filter(|&id| !first.releases.contains(&id))
         .collect::<Vec<_>>();
-    assert_eq!(unfinished.len(), backlog - MAX_AUTO_TRANSFERS_IN_FLIGHT);
+    assert_eq!(unfinished.len(), backlog - AUTO_TRANSFER_IN_FLIGHT_CEILING);
     for id in &unfinished {
         assert_eq!(
             w.view(*id).summary.rollup.status(),
@@ -438,16 +438,16 @@ fn auto_transfer_admits_up_to_in_flight_ceiling() {
 /// #68 slice 3: while the ceiling is full of active transfers, Auto must not start another burst.
 #[test]
 fn auto_transfer_holds_while_in_flight_is_full() {
-    let backlog = MAX_AUTO_TRANSFERS_IN_FLIGHT + 4;
+    let backlog = AUTO_TRANSFER_IN_FLIGHT_CEILING + 4;
     let mut w = World::new();
-    let _ids = candidates_backlog(&mut w, backlog, 3000);
+    let ids = candidates_backlog(&mut w, backlog, 3000);
     w.user().save_preferences(stages(false, true)).unwrap();
 
     // Call App::auto_pass directly so jobs stay queued and releases keep active_transfer_count > 0.
     let first = w
         .block_on(w.app().auto_pass(&HEALTHY))
         .expect("first auto pass");
-    assert_eq!(first.started as usize, MAX_AUTO_TRANSFERS_IN_FLIGHT);
+    assert_eq!(first.started as usize, AUTO_TRANSFER_IN_FLIGHT_CEILING);
     assert!(
         first
             .releases
@@ -462,5 +462,15 @@ fn auto_transfer_holds_while_in_flight_is_full() {
     assert_eq!(
         second.started, 0,
         "full in-flight ceiling blocks another DownloadBest burst"
+    );
+    let held_back = ids
+        .iter()
+        .copied()
+        .find(|&id| !first.releases.contains(&id));
+    assert!(
+        held_back.is_some_and(|id| {
+            w.view(id).summary.rollup.status() == ReleaseStatus::CandidatesFound
+        }),
+        "an unadmitted backlog release stays candidates_found"
     );
 }
