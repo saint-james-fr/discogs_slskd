@@ -10,7 +10,7 @@ use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
 use crate::peer::PeerFilters;
-use crate::release::{Release, TrackOutcome, Transfer, TransferState};
+use crate::release::{Release, Track, TrackOutcome, Transfer, TransferState};
 use crate::search::{RankRules, rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
@@ -74,10 +74,7 @@ pub enum PlanTrackAvailability {
 }
 
 /// `None` when the track is filed, not wanted, or not part of the plan.
-pub fn plan_track_availability(
-    track: &crate::release::Track,
-    plan: &GapPlan,
-) -> Option<PlanTrackAvailability> {
+pub fn plan_track_availability(track: &Track, plan: &GapPlan) -> Option<PlanTrackAvailability> {
     if !track.wanted || track.outcome.is_filed() {
         return None;
     }
@@ -170,8 +167,26 @@ fn file_for_position(
 
 /// The user asked for the best the sources can offer: one source if it covers everything, otherwise a mix.
 pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, None, false, true)?;
-    let mut decision = queue_mix(release, &picks, ctx)?;
+    download_best_with(release, ctx, false)
+}
+
+/// Automation asking for the best the sources can offer. It keeps a failed source rejected and leaves a track that
+/// is waiting on its retry ladder (10.2) alone, so a failure cannot be re-queued on the next pass. The user's
+/// Download is the escape hatch from both; this is not.
+pub(crate) fn download_best_automatic(
+    release: &Release,
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    download_best_with(release, ctx, true)
+}
+
+fn download_best_with(
+    release: &Release,
+    ctx: &Context,
+    automatic: bool,
+) -> Result<Decision, Rejected> {
+    let picks = best_picks(release, ctx, None, false, true, automatic)?;
+    let mut decision = queue_mix(release, &picks, ctx, automatic)?;
     // A whole-release download was asked for: if its source fails and a later release search finds another, the app
     // may hand the release to that source without asking again. A cherry-picked track does not set this: taking the
     // whole album after one track failed would be more than the user asked for.
@@ -181,8 +196,8 @@ pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision
 
 /// The user chose "Take anyway": below-floor sources are allowed too.
 pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, None, true, false)?;
-    let mut decision = queue_mix(release, &picks, ctx)?;
+    let picks = best_picks(release, ctx, None, true, false, false)?;
+    let mut decision = queue_mix(release, &picks, ctx, false)?;
     decision.release.download_requested_at = Some(ctx.now);
     Ok(decision)
 }
@@ -193,8 +208,8 @@ pub(crate) fn download_tracks(
     positions: &[Position],
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, Some(positions), false, false)?;
-    queue_mix(release, &picks, ctx)
+    let picks = best_picks(release, ctx, Some(positions), false, false, false)?;
+    queue_mix(release, &picks, ctx, false)
 }
 
 /// The page's Download: the exact files it showed. `whole_release` records that the user asked for the album, so
@@ -206,7 +221,7 @@ pub(crate) fn download_picks(
     whole_release: bool,
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    let mut decision = queue_mix(release, picks, ctx)?;
+    let mut decision = queue_mix(release, picks, ctx, false)?;
     if whole_release {
         decision.release.download_requested_at = Some(ctx.now);
     }
@@ -283,16 +298,29 @@ pub fn plan_ranked(
     plan
 }
 
+/// True while the retry ladder (10.2) owns this track's next try. An exhausted ladder leaves no wait: the repair
+/// search its last rung asked for is what may hand the track a new source, so automation is not blocked by it.
+fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
+    track
+        .retry
+        .is_some_and(|retry| retry.next_try_at.is_some_and(|at| at > now))
+}
+
 /// The source for each wanted, missing track: one source when it covers them all, otherwise the best per track.
 ///
 /// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
 /// at all can be picked, the rejection says whether the floor was the reason.
+///
+/// `automatic` is automation asking, not the user: it must not clear a failure's rejected sources, and it leaves a
+/// track that is waiting on its retry ladder for the ladder (`enqueue_due_retries`). An exhausted retry is not
+/// waiting — the repair search its last rung asked for is what may hand it a new source.
 fn best_picks(
     release: &Release,
     ctx: &Context,
     only: Option<&[Position]>,
     below_floor_allowed: bool,
     verified_only: bool,
+    automatic: bool,
 ) -> Result<Vec<MixPick>, Rejected> {
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload(DownloadBlocked::NoSources));
@@ -316,16 +344,20 @@ fn best_picks(
                 .next()
                 .is_none()
         })
+        .filter(|track| !automatic || !waits_for_retry(track, ctx.now))
         .map(|track| &track.position)
         .collect();
     if selected.is_empty() {
         return Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing));
     }
 
-    // A manual retry is the escape hatch from a rejected source, so rank as if it had not been rejected.
+    // A manual retry is the escape hatch from a rejected source, so rank as if it had not been rejected. Automation
+    // ranks with the rejections in place, or the next pass re-picks the peer that just failed.
     let mut fresh = release.clone();
-    for source in &mut fresh.sources {
-        source.rejected_at = None;
+    if !automatic {
+        for source in &mut fresh.sources {
+            source.rejected_at = None;
+        }
     }
     let ranked = rank_sources(&fresh, ctx.ranking, &ctx.peers);
     let usable: Vec<_> = ranked
@@ -469,6 +501,7 @@ pub(crate) fn queue_mix(
     release: &Release,
     picks: &[MixPick],
     ctx: &Context,
+    automatic: bool,
 ) -> Result<Decision, Rejected> {
     if picks.is_empty() {
         return Err(Rejected::NothingToDownload(DownloadBlocked::NothingChosen));
@@ -481,9 +514,12 @@ pub(crate) fn queue_mix(
     let mut next = release.clone();
     let mut jobs = Vec::new();
     let mut history = Vec::new();
-    // The user picked these sources by hand, so a peer that failed earlier gets another chance (10.1).
-    for source in &mut next.sources {
-        source.rejected_at = None;
+    // The user picked these sources by hand, so a peer that failed earlier gets another chance (10.1). Automation
+    // must not: clearing the failure here is what let the next pass re-queue the same refused peer every 30 s.
+    if !automatic {
+        for source in &mut next.sources {
+            source.rejected_at = None;
+        }
     }
 
     for pick in picks {

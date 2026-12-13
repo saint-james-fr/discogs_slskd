@@ -45,8 +45,13 @@ pub enum Input {
     RetriesExhausted {
         position: Position,
     },
-    /// Queue every wanted, missing track from the best ranked source (story 6.2).
+    /// Queue every wanted, missing track from the best ranked source (story 6.2). The user asked, so a source a
+    /// failure rejected is tried again and the retry ladder is skipped.
     DownloadBest,
+    /// Automation's `DownloadBest`: the same queueing, except a source that already failed this release stays
+    /// rejected, and a track waiting on its retry ladder (10.2) is left for the ladder. Without this the auto pass
+    /// re-downloaded a failed release every 30 s from the same peer, ignoring both.
+    AutoDownloadBest,
     /// The same, taking a source below the quality floor: only ever sent because the user chose "Take anyway"
     /// (story 8.2). `DownloadBest` stays strict, so automation can never slip below the floor.
     DownloadBestAnyway,
