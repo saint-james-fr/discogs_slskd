@@ -12,6 +12,11 @@ static INSTALL: Once = Once::new();
 pub fn install_crypto_provider() {
     // Fails only if a provider is already installed, which is just as good.
     INSTALL.call_once(|| {
-        drop(rustls::crypto::ring::default_provider().install_default());
+        #[expect(
+            deprecated,
+            reason = "ring is the chosen provider here; aws-lc-rs (PQ) is a separate crypto migration"
+        )]
+        let provider = rustls::crypto::ring::default_provider();
+        drop(provider.install_default());
     });
 }
