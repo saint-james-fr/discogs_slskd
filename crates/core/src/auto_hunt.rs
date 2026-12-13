@@ -121,7 +121,8 @@ impl App {
 /// page can say "2 hunts, 1 download" without starting either.
 ///
 /// `auto_pass` may start fewer downloads than listed here when
-/// [`AUTO_TRANSFER_IN_FLIGHT_CEILING`] is already full; hunts are not capped.
+/// [`AUTO_TRANSFER_IN_FLIGHT_CEILING`] is already full, or when the release's only sources are rejected by a
+/// failure or its tracks are waiting on their retry ladder, which automation leaves alone; hunts are not capped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutoPreview {
     pub hunts: Vec<domain::ReleaseId>,
