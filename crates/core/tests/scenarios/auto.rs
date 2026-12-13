@@ -474,3 +474,43 @@ fn auto_transfer_holds_while_in_flight_is_full() {
         "an unadmitted backlog release stays candidates_found"
     );
 }
+
+/// #68 follow-up: a download that failed is not handed to the same peer again on the next pass. The retry ladder
+/// owns the track's next try, and the failure's rejection of that source stands; the auto pass starts nothing until
+/// the wait has run out. Without both, a refused peer was re-queued every 30 s and the Transfers page flickered.
+#[test]
+fn auto_does_not_redo_a_download_the_retry_ladder_is_waiting_on() {
+    let mut w = World::new();
+    let id = candidates_backlog(&mut w, 1, 4000)[0];
+    w.user().save_preferences(stages(false, true)).unwrap();
+    // The peer refuses every file it is asked for.
+    w.slskd().fail_downloads_from("burst");
+
+    let first = w.auto_pass(&HEALTHY);
+    assert_eq!(first.started, 1, "the pass starts the download");
+
+    let retry = w.view(id).tracks[0]
+        .retry
+        .expect("a failed track waits on its retry ladder");
+    assert!(
+        retry.next_try_at.is_some(),
+        "the first failure leaves a wait, so the ladder owns the next try"
+    );
+    assert!(
+        w.view(id).candidates.is_empty(),
+        "the peer that refused stays rejected for this release"
+    );
+
+    for pass in 1..=3 {
+        assert_eq!(
+            w.auto_pass(&HEALTHY).started,
+            0,
+            "pass {pass} must leave the release to the ladder"
+        );
+    }
+    assert_eq!(
+        w.view(id).summary.rollup.active_transfers,
+        0,
+        "nothing was re-queued"
+    );
+}

@@ -122,6 +122,7 @@ fn table_test_for(input: &Input) -> fn() {
         }
         Input::RetriesExhausted { .. } => crate::hunting::tests::exhausted_retries_search_again,
         Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
+        Input::AutoDownloadBest => crate::acquire::tests::automation_keeps_a_failed_source_rejected,
         Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
         Input::CancelTransfers => crate::acquire::tests::cancelling_stops_the_active_transfers,
         Input::CancelTransfer { .. } => {
@@ -180,6 +181,7 @@ fn every_input_variant_has_a_table_test() {
             position: "1".into(),
         },
         Input::DownloadBest,
+        Input::AutoDownloadBest,
         Input::DownloadBestAnyway,
         Input::CancelTransfers,
         Input::CancelTransfer {

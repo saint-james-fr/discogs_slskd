@@ -101,7 +101,7 @@ impl App {
                 break;
             }
             match self
-                .handle(*release, Input::DownloadBest, Origin::Auto)
+                .handle(*release, Input::AutoDownloadBest, Origin::Auto)
                 .await
             {
                 Ok(()) => {

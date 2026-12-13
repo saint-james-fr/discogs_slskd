@@ -70,6 +70,109 @@ pub(crate) fn download_best_queues_a_transfer_per_track() {
 }
 
 #[test]
+pub(crate) fn automation_keeps_a_failed_source_rejected() {
+    let mut release = release_with_source();
+    // A failed transfer rejected this peer's source for the release (10.1).
+    release.sources[0].rejected_at = Some(Timestamp(1));
+
+    // The user's Download is the escape hatch: it queues from the rejected peer again and clears the rejection.
+    let manual = download_best(&release, &ctx()).unwrap();
+    assert_eq!(manual.jobs.len(), 3);
+    assert!(
+        manual
+            .release
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none())
+    );
+
+    // Automation must not: re-queueing the peer that just failed is the 30-second retry loop (#68).
+    assert_eq!(
+        download_best_automatic(&release, &ctx()),
+        Err(Rejected::BelowQualityFloor)
+    );
+}
+
+#[test]
+pub(crate) fn automation_leaves_a_track_waiting_for_its_retry() {
+    let mut release = release_with_source();
+    let waiting = crate::retry::TrackRetry {
+        attempts: 1,
+        next_try_at: Some(Timestamp(60_000)),
+    };
+    for track in &mut release.tracks {
+        track.retry = Some(waiting);
+    }
+
+    // The ladder owns the next try, so automation starts nothing while the wait runs.
+    assert_eq!(
+        download_best_automatic(&release, &ctx()),
+        Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing))
+    );
+
+    // The user's Download skips the wait, and so does automation once the wait has run out.
+    assert_eq!(download_best(&release, &ctx()).unwrap().jobs.len(), 3);
+    let mut later = ctx();
+    later.now = Timestamp(61_000);
+    assert_eq!(
+        download_best_automatic(&release, &later)
+            .unwrap()
+            .jobs
+            .len(),
+        3
+    );
+}
+
+#[test]
+pub(crate) fn automation_does_not_clear_rejections_when_it_queues_another_peer() {
+    let mut release = release_with_source();
+    release.sources[0].rejected_at = Some(Timestamp(1));
+    release.sources.push(Source {
+        peer: PeerName("other".into()),
+        directory: "Music\\Artist\\Album Other".into(),
+        files: ["Track 1", "Track 2", "Track 3"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, title)| SourceFile {
+                path: format!("Music\\Artist\\Album Other\\{index} {title}.flac"),
+                size: 1,
+                extension: "flac".into(),
+                bit_rate: None,
+                bit_depth: None,
+                sample_rate: None,
+                length_secs: Some(200),
+            })
+            .collect(),
+        free_slot: true,
+        upload_speed: 1,
+        queue_length: 0,
+        match_score: 1000,
+        found_by: FoundBy::ReleaseSearch,
+        rejected_at: None,
+    });
+
+    let decision = download_best_automatic(&release, &ctx()).unwrap();
+    assert_eq!(decision.jobs.len(), 3);
+    assert!(
+        decision
+            .release
+            .transfers
+            .iter()
+            .all(|transfer| transfer.peer == PeerName("other".into()))
+    );
+    assert_eq!(
+        decision
+            .release
+            .sources
+            .iter()
+            .filter(|source| source.rejected_at.is_some())
+            .count(),
+        1,
+        "the failed peer stays rejected when another peer is queued"
+    );
+}
+
+#[test]
 pub(crate) fn mix_queues_tracks_from_two_peers() {
     let mut release = release_with_source();
     release.sources.push(Source {
@@ -118,6 +221,7 @@ pub(crate) fn mix_queues_tracks_from_two_peers() {
             },
         ],
         &ctx(),
+        false,
     )
     .unwrap();
     assert_eq!(decision.jobs.len(), 3);

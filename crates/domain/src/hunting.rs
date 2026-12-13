@@ -89,6 +89,14 @@ pub(crate) fn search_finished(
     }
 
     let mut next = release.clone();
+    // A peer that refused or lost this release stays rejected for it (10.1). A release search replaces the release's
+    // sources, which would otherwise forget that and hand the same failure straight back to automation.
+    let rejected_peers: HashSet<PeerName> = release
+        .sources
+        .iter()
+        .filter(|source| source.rejected_at.is_some())
+        .map(|source| source.peer.clone())
+        .collect();
     match &found_by {
         FoundBy::ReleaseSearch => {
             next.sources
@@ -174,6 +182,16 @@ pub(crate) fn search_finished(
             (Some(position.clone()), Vec::new())
         }
     };
+    // Re-applied after `keep_best` and the tracklist bookkeeping: both rank without rejected sources, so marking a
+    // source first would drop it (and the rejection) and spawn the track searches that clear the ladder and hand the
+    // peer straight back. Only a release search carries it — a track search *is* the retry ladder asking again.
+    if matches!(found_by, FoundBy::ReleaseSearch) {
+        for source in &mut next.sources {
+            if source.rejected_at.is_none() && rejected_peers.contains(&source.peer) {
+                source.rejected_at = Some(ctx.now);
+            }
+        }
+    }
     let mut history = vec![History::Searched {
         track,
         query: finished.query.clone(),
@@ -189,7 +207,7 @@ pub(crate) fn search_finished(
     if matches!(&finished.target, SearchTarget::Release)
         && next.download_requested_at.is_some()
         && found_count > 0
-        && let Ok(download) = crate::acquire::download_best(&next, ctx)
+        && let Ok(download) = crate::acquire::download_best_automatic(&next, ctx)
     {
         history.extend(download.history);
         jobs.extend(download.jobs);

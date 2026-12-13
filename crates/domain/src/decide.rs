@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use crate::acquire::{
     cancel_transfer, cancel_transfers, clear_stale_file, download_best, download_best_anyway,
-    download_picks, download_tracks, local_file_filed, track_filed, track_repathed,
-    transfer_observed,
+    download_best_automatic, download_picks, download_tracks, local_file_filed, track_filed,
+    track_repathed, transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{
@@ -34,6 +34,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::PickedFolder(picked) => picked_folder(release, &picked, ctx),
         Input::RetriesExhausted { position } => retries_exhausted(release, &position),
         Input::DownloadBest => download_best(release, ctx),
+        Input::AutoDownloadBest => download_best_automatic(release, ctx),
         Input::DownloadBestAnyway => download_best_anyway(release, ctx),
         Input::CancelTransfers => cancel_transfers(release),
         Input::CancelTransfer { position } => cancel_transfer(release, &position),
