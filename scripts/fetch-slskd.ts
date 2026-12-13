@@ -17,7 +17,8 @@ export const SLSKD_VERSION = "0.26.2";
 
 // "darwin-arm64" | "darwin-x64" | "win32-x64". A release tag has no Windows arm64 build we pin, so an arm64
 // Windows machine runs the x64 binary under emulation, which .NET handles.
-export type SlskdTarget = "darwin-arm64" | "darwin-x64" | "win32-x64";
+// "linux-x64" is the Linux build for headless server deployments. It is not an Electron target.
+export type SlskdTarget = "darwin-arm64" | "darwin-x64" | "win32-x64" | "linux-x64";
 
 // SHA-256 of the release archive, per target. A version bump must update all of them, deliberately.
 // Only darwin-arm64 is pinned from a downloaded artifact; a target without a pin refuses to build below.
@@ -25,12 +26,14 @@ export const SLSKD_ARCHIVE_SHA256: Record<SlskdTarget, string> = {
   "darwin-arm64": "18d3ebf7760cd93296b61f640c87b383b41a142cd445a04a633d3b596313ef85",
   "darwin-x64": "1df5c0cbe3b44dd6fae78f2461b5dd3353930a3c5b4128a8309d63b6bd435d95",
   "win32-x64": "ffe186ecbedce15bf19b6a690c6213c669f34acc793ef53aa92390a5cd9c48f0",
+  "linux-x64": "53102e91e0123f62d17627d5e02a24d9dcd08a165e75182c0f1d76d087510f37",
 };
 
 const ARCHIVE_NAME: Record<SlskdTarget, string> = {
   "darwin-arm64": `slskd-${SLSKD_VERSION}-osx-arm64.zip`,
   "darwin-x64": `slskd-${SLSKD_VERSION}-osx-x64.zip`,
   "win32-x64": `slskd-${SLSKD_VERSION}-win-x64.zip`,
+  "linux-x64": `slskd-${SLSKD_VERSION}-linux-x64.zip`,
 };
 
 // The executable's name inside the archive, and the name the runtime looks for in dist/slskd/.
@@ -38,6 +41,7 @@ export const SLSKD_BINARY_NAME: Record<SlskdTarget, string> = {
   "darwin-arm64": "slskd",
   "darwin-x64": "slskd",
   "win32-x64": "slskd.exe",
+  "linux-x64": "slskd",
 };
 
 // What `electron-builder --win` and `--mac` need to be told, derived from the same target.
