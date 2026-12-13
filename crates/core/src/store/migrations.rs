@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0021_backfill_library_path.sql"),
     include_str!("migrations/0022_jobs_failed_searches.sql"),
     include_str!("migrations/0023_release_last_filed.sql"),
+    include_str!("migrations/0024_transfers_file_unusable.sql"),
 ];
 
 #[expect(clippy::cast_possible_wrap, reason = "a few dozen migrations at most")]

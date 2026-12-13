@@ -30,6 +30,7 @@ text_column!(failure_to_sql, failure_from_sql, "transfers.failure", FailureReaso
     SizeCheckFailed => "size_check_failed",
     LibraryWrite => "library_write",
     EngineUnreachable => "engine_unreachable",
+    FileUnusable => "file_unusable",
 });
 
 pub(super) const fn transfer_state_name(state: &TransferState) -> &'static str {

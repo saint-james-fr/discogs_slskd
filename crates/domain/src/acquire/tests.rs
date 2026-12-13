@@ -454,6 +454,68 @@ pub(crate) fn stalled_track_fails_over_to_the_next_source() {
 }
 
 #[test]
+pub(crate) fn an_unusable_file_fails_over_and_rejects_the_source() {
+    let mut release = release_with_source();
+    release.sources.push(Source {
+        peer: PeerName("backup".into()),
+        directory: "Music\\Artist\\Album Mp3".into(),
+        files: ["Track 1", "Track 2", "Track 3"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, title)| SourceFile {
+                path: format!("Music\\Artist\\Album Mp3\\{index} {title}.mp3"),
+                size: 9_600_000,
+                extension: "mp3".into(),
+                bit_rate: Some(320),
+                bit_depth: None,
+                sample_rate: None,
+                length_secs: Some(200),
+            })
+            .collect(),
+        free_slot: true,
+        upload_speed: 1,
+        queue_length: 0,
+        match_score: 1000,
+        found_by: FoundBy::ReleaseSearch,
+        rejected_at: None,
+    });
+    release.transfers.push(Transfer {
+        id: TransferId("1:1".into()),
+        track: Position("1".into()),
+        peer: PeerName("keeper".into()),
+        remote_path: String::new(),
+        state: TransferState::InProgress { bytes: 1 },
+    });
+    let decision = transfer_observed(
+        &release,
+        &TransferId("1:1".into()),
+        &TransferState::Failed(FailureReason::FileUnusable),
+        &ctx(),
+    )
+    .unwrap();
+    // The track is handed to the other source, and the peer whose file could not be read is rejected for the
+    // release: automation must not download the same unreadable container again.
+    assert_eq!(decision.release.transfers.len(), 1);
+    assert_eq!(
+        decision.release.transfers[0].peer,
+        PeerName("backup".into())
+    );
+    assert!(
+        decision
+            .release
+            .sources
+            .iter()
+            .any(|source| source.peer == PeerName("keeper".into()) && source.rejected_at.is_some())
+    );
+    assert!(
+        decision
+            .history
+            .iter()
+            .any(|entry| matches!(entry, History::FailedOver { .. }))
+    );
+}
+
+#[test]
 pub(crate) fn cherry_pick_refuses_an_unwanted_track() {
     let release = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["1", "2", "3"])

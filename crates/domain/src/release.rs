@@ -166,6 +166,9 @@ pub enum FailureReason {
     SizeCheckFailed,
     LibraryWrite,
     EngineUnreachable,
+    /// The bytes arrived, but they are not a file the library can read: the tagger could not parse or repair the
+    /// container. The source is at fault, so the track fails over instead of being downloaded again.
+    FileUnusable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -209,7 +212,8 @@ impl FailureReason {
             | Self::QueueTimeout
             | Self::Stalled
             | Self::TransferLost
-            | Self::SizeCheckFailed => true,
+            | Self::SizeCheckFailed
+            | Self::FileUnusable => true,
             Self::LibraryWrite | Self::EngineUnreachable => false,
         }
     }
