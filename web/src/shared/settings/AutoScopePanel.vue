@@ -3,8 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
-import { commands, errorMessage, type AutoScopeDto, type DecadeDto, type StatusDto } from "@/shared/ipc";
-import { releaseStatus } from "@/shared/release-status";
+import { commands, errorMessage, type AutoScopeDto, type DecadeDto } from "@/shared/ipc";
 import UiMultiSelect, { type MultiSelectOption } from "@/shared/ui/UiMultiSelect.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -12,21 +11,6 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 const { scope } = defineProps<{ scope: AutoScopeDto | null }>();
 
 const client = useQueryClient();
-
-const STATUSES = [
-  "not_hunted",
-  "hunting",
-  "candidates_found",
-  "transferring",
-  "complete",
-  "nothing_wanted",
-  "no_tracks",
-] as const satisfies readonly StatusDto[];
-
-const statusOptions: SelectOption<string>[] = [
-  { value: "", label: "Any status" },
-  ...STATUSES.map((value) => ({ value, label: releaseStatus[value].label })),
-];
 
 const letterOptions: SelectOption<string>[] = [
   { value: "", label: "Any letter" },
@@ -68,7 +52,7 @@ const empty = (): AutoScopeDto => ({
 const draft = ref<AutoScopeDto>(empty());
 
 const copy = (value: AutoScopeDto | null): AutoScopeDto =>
-  value === null ? empty() : { ...value, genres: [...value.genres], styles: [...value.styles] };
+  value === null ? empty() : { ...value, status: null, genres: [...value.genres], styles: [...value.styles] };
 
 watch(
   () => scope,
@@ -100,6 +84,7 @@ function queueSave() {
     if (dirty.value) {
       save.mutate({
         ...draft.value,
+        status: null,
         genres: [...draft.value.genres],
         styles: [...draft.value.styles],
       });
@@ -124,6 +109,7 @@ onBeforeUnmount(() => {
   if (dirty.value) {
     save.mutate({
       ...draft.value,
+      status: null,
       genres: [...draft.value.genres],
       styles: [...draft.value.styles],
     });
@@ -191,14 +177,12 @@ const summary = computed(() => {
   if (scope === null) {
     return "Every release in the collection.";
   }
-  const status = scope.status === null ? null : statusLabel(scope.status);
   const decade = scope.unknownDecade
     ? "unknown year"
     : scope.decade === null
       ? null
       : `${String(scope.decade)}s`;
   const parts = [
-    status,
     scope.genres.join(", ") || null,
     scope.styles.join(", ") || null,
     decade,
@@ -208,11 +192,6 @@ const summary = computed(() => {
   return parts.length === 0 ? "Every release in the collection." : `Filtered: ${parts.join(" · ")}`;
 });
 
-const statusLabel = (value: string) => {
-  const known = STATUSES.find((status) => status === value);
-  return known === undefined ? value : releaseStatus[known].label;
-};
-
 const error = computed(() => (save.error.value ? errorMessage(save.error.value) : undefined));
 </script>
 
@@ -220,13 +199,6 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
   <div class="scope">
     <p class="summary">{{ summary }}</p>
     <div class="fields">
-      <UiSelect
-        :model-value="draft.status ?? ''"
-        label="Status"
-        :options="statusOptions"
-        :active="draft.status !== null"
-        @update:model-value="(value) => (draft = { ...draft, status: value || null })"
-      />
       <UiMultiSelect
         :model-value="draft.genres"
         label="Genre"

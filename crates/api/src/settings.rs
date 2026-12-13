@@ -201,18 +201,10 @@ impl AutoScopeDto {
     }
 
     fn into_scope(self) -> dss_core::settings::auto_scope::AutoScope {
-        use dss_core::settings::auto_scope::{AutoScope, StatusName};
+        use dss_core::settings::auto_scope::AutoScope;
+        // Ignore client-sent status: stages own pipeline status; a filter here starved Transfer after Search.
         AutoScope {
-            status: self.status.and_then(|status| match status.as_str() {
-                "no_tracks" => Some(StatusName::NoTracks),
-                "nothing_wanted" => Some(StatusName::NothingWanted),
-                "complete" => Some(StatusName::Complete),
-                "transferring" => Some(StatusName::Transferring),
-                "candidates_found" => Some(StatusName::CandidatesFound),
-                "hunting" => Some(StatusName::Hunting),
-                "not_hunted" => Some(StatusName::NotHunted),
-                _ => None,
-            }),
+            status: None,
             genre: None,
             style: None,
             genres: self.genres,
