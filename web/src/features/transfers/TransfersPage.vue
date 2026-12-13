@@ -146,7 +146,12 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
       role="alert"
     />
     <UiEmptyState v-else-if="shown.length === 0" icon="download" :title="empty.title" :body="empty.body" />
-    <ul v-else class="list m-0 grid list-none divide-y divide-line p-0">
+    <TransitionGroup
+      v-else
+      tag="ul"
+      name="transfer-row"
+      class="list m-0 grid list-none divide-y divide-line p-0"
+    >
       <li v-for="line in shown" :key="`${String(line.row.id)}-${line.transfer.position}`">
         <UiListRow
           :to="{ name: 'release', params: { id: line.row.id } }"
@@ -183,7 +188,28 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           </template>
         </UiListRow>
       </li>
-    </ul>
+    </TransitionGroup>
     <p v-if="cancel.error.value" role="alert">{{ errorMessage(cancel.error.value) }}</p>
   </section>
 </template>
+
+<style scoped>
+/* A file finishing or failing should not vanish from under the eye: it fades and lifts first, then the list
+   reflows. The row keeps its space while it leaves, so the rows below only move once it is invisible. */
+.transfer-row-leave-active,
+.transfer-row-enter-active {
+  transition:
+    opacity var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.transfer-row-leave-to {
+  opacity: 0;
+  transform: translateX(-6px);
+}
+
+.transfer-row-enter-from {
+  opacity: 0;
+  transform: translateX(6px);
+}
+</style>
