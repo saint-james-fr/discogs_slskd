@@ -494,6 +494,47 @@ fn a_track_search_that_finds_a_source_ends_its_wait() {
 }
 
 #[test]
+fn a_track_search_finding_a_rejected_peer_does_not_end_the_retry_wait() {
+    let mut release = hunting(&["A1"]).build().unwrap();
+    let mut refused = album("p", &["Track A1"]);
+    refused.found_by = FoundBy::TrackSearch(Position("A1".into()));
+    refused.rejected_at = Some(Timestamp(1));
+    release.sources.push(refused);
+    let retry = crate::retry::TrackRetry {
+        attempts: 1,
+        next_try_at: Some(now_ctx().now.plus(crate::retry::TrackRetry::gap(1))),
+    };
+    release.tracks[0].retry = Some(retry);
+
+    // The retry asks again and finds the same peer's file, which that peer already refused.
+    let d = decide(
+        &release,
+        finished(
+            SearchTarget::Track("A1".into()),
+            "q",
+            false,
+            vec![album("p", &["Track A1"])],
+        ),
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        d.release.tracks[0].retry,
+        Some(retry),
+        "nothing usable was found, so the wait stands instead of resetting the ladder"
+    );
+    assert!(
+        d.release
+            .sources
+            .iter()
+            .all(|source| source.peer == PeerName("p".into()) && source.rejected_at.is_some()),
+        "the fresh copy from the refused peer stays rejected"
+    );
+    assert!(d.jobs.is_empty(), "nothing is queued from the refused peer");
+}
+
+#[test]
 fn a_release_search_searches_every_uncovered_gap_again() {
     let release = hunting(&["A1", "A2"]).build().unwrap();
     let after_first = decide(

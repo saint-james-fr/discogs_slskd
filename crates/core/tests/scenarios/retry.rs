@@ -54,13 +54,33 @@ fn retry_backs_off_per_track() {
         .checked_sub(Duration::from_secs(1))
         .expect("the first wait is longer than a second");
     w.advance(almost);
-    assert_eq!(w.run_until_idle(), [], "still waiting");
+    let early = w.run_until_idle();
+    // The release's other missing tracks are hunted on their own P8 wait (the refused peer no longer covers
+    // them); none of that is the failed track's retry, which still waits.
+    assert!(
+        !early.iter().any(|job| match job {
+            JobPayload::RequestTransfers { .. } => true,
+            JobPayload::TrackSearch { track, .. } => track.0 == "1",
+            JobPayload::FetchRelease { .. }
+            | JobPayload::ReleaseSearch { .. }
+            | JobPayload::CancelTransfers { .. }
+            | JobPayload::CoverArt { .. }
+            | JobPayload::FileTrack { .. }
+            | JobPayload::DiscogsSync { .. } => false,
+        }),
+        "the failed track still waits: {early:?}"
+    );
     w.advance(Duration::from_secs(2));
     let ran = w.run_until_idle();
     assert!(
         ran.iter()
             .any(|job| matches!(job, JobPayload::TrackSearch { .. })),
         "the retry asks the peers again: {ran:?}"
+    );
+    assert!(
+        !ran.iter()
+            .any(|job| matches!(job, JobPayload::RequestTransfers { .. })),
+        "the retry found only the refused peer, so it does not reset the wait by re-downloading it: {ran:?}"
     );
 
     // The peer still refuses, so the second wait is the next rung, not the first again.
