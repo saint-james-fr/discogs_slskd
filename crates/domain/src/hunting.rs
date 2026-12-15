@@ -89,8 +89,9 @@ pub(crate) fn search_finished(
     }
 
     let mut next = release.clone();
-    // A peer that refused or lost this release stays rejected for it (10.1). A release search replaces the release's
-    // sources, which would otherwise forget that and hand the same failure straight back to automation.
+    // A peer that refused or lost this release stays rejected for it (10.1). A search replaces the release's
+    // sources, which would otherwise forget that and hand the same failure straight back — and let a retry ladder
+    // reset its wait on the same refused peer, every time it asks again.
     let rejected_peers: HashSet<PeerName> = release
         .sources
         .iter()
@@ -115,6 +116,34 @@ pub(crate) fn search_finished(
     let found_count = u32::try_from(found.len()).unwrap_or(u32::MAX);
     next.sources.extend(found);
     next.sources = keep_best(&next, ctx);
+    // Re-applied after `keep_best`, which ranks without rejected sources: marking them earlier would drop them and
+    // the rejection with them. A fresh copy from a peer already rejected stays rejected for this release; only the
+    // user's Download clears that. Track searches included: a retry that finds the same refused peer has not found
+    // anything it may try, so it must not end the wait (`held` below requires an unrejected source).
+    for source in &mut next.sources {
+        if source.rejected_at.is_none() && rejected_peers.contains(&source.peer) {
+            source.rejected_at = Some(ctx.now);
+        }
+    }
+    // keep_best ranks without rejected sources, so a search that finds nothing would drop the memory with them.
+    // Put one refused copy back per rejected peer that lost all of its sources; a later search must not see the
+    // peer as fresh again.
+    let remembered: HashSet<PeerName> = next
+        .sources
+        .iter()
+        .filter(|source| source.rejected_at.is_some())
+        .map(|source| source.peer.clone())
+        .collect();
+    for peer in &rejected_peers {
+        if !remembered.contains(peer)
+            && let Some(old) = release
+                .sources
+                .iter()
+                .find(|source| &source.peer == peer && source.rejected_at.is_some())
+        {
+            next.sources.push(old.clone());
+        }
+    }
 
     if found_count > 0 {
         match &finished.target {
@@ -160,10 +189,10 @@ pub(crate) fn search_finished(
         SearchTarget::Track(position) => {
             // A track search either left the track held by a source (the loop is over) or found nothing, which
             // waits longer each time. A miss is never a reason to stop hunting (P8).
-            let held = next
-                .sources
-                .iter()
-                .any(|source| source.found_by == FoundBy::TrackSearch(position.clone()));
+            let held = next.sources.iter().any(|source| {
+                source.found_by == FoundBy::TrackSearch(position.clone())
+                    && source.rejected_at.is_none()
+            });
             for track in next
                 .tracks
                 .iter_mut()
@@ -182,16 +211,6 @@ pub(crate) fn search_finished(
             (Some(position.clone()), Vec::new())
         }
     };
-    // Re-applied after `keep_best` and the tracklist bookkeeping: both rank without rejected sources, so marking a
-    // source first would drop it (and the rejection) and spawn the track searches that clear the ladder and hand the
-    // peer straight back. Only a release search carries it — a track search *is* the retry ladder asking again.
-    if matches!(found_by, FoundBy::ReleaseSearch) {
-        for source in &mut next.sources {
-            if source.rejected_at.is_none() && rejected_peers.contains(&source.peer) {
-                source.rejected_at = Some(ctx.now);
-            }
-        }
-    }
     let mut history = vec![History::Searched {
         track,
         query: finished.query.clone(),
@@ -403,6 +422,13 @@ fn uncovered_track_searches(release: &Release, ctx: &Context) -> Vec<JobPayload>
             !ranked
                 .iter()
                 .any(|source| source.tracks.get(*index).is_some_and(Option::is_some))
+        })
+        // A track waiting on its retry ladder is the ladder's to search, at its due time; searching it here would
+        // ignore the wait and hand it back to the same refused peers.
+        .filter(|(_, track)| {
+            track
+                .retry
+                .is_none_or(|retry| retry.next_try_at.is_none_or(|at| at <= ctx.now))
         })
         .map(|(_, track)| JobPayload::TrackSearch {
             release: release.id,
