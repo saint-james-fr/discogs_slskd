@@ -6,6 +6,34 @@ const transport = async () => {
   return import("./transport");
 };
 
+type FakeSource = {
+  url: string;
+  fire: (name: string, data?: unknown) => void;
+};
+
+/** A stand-in EventSource whose callbacks the test can fire like the browser. */
+const stubEventSource = (): FakeSource[] => {
+  const sources: FakeSource[] = [];
+  class Source {
+    readonly listeners = new Map<string, Set<(event: { data: string | undefined }) => void>>();
+    constructor(readonly url: string) {
+      sources.push(this);
+    }
+    addEventListener(name: string, callback: (event: { data: string | undefined }) => void) {
+      const callbacks = this.listeners.get(name) ?? new Set();
+      callbacks.add(callback);
+      this.listeners.set(name, callbacks);
+    }
+    fire(name: string, data?: unknown) {
+      for (const callback of this.listeners.get(name) ?? []) {
+        callback({ data: data === undefined ? undefined : JSON.stringify(data) });
+      }
+    }
+  }
+  vi.stubGlobal("EventSource", Source);
+  return sources;
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -54,23 +82,7 @@ it("turns a refusal into an error the pages can read", async () => {
 });
 
 it("forwards server-sent notices to the listener", async () => {
-  class Source {
-    readonly listeners = new Map<string, (event: MessageEvent<string>) => void>();
-    constructor(readonly url: string) {}
-    addEventListener(name: string, callback: (event: MessageEvent<string>) => void) {
-      this.listeners.set(name, callback);
-    }
-  }
-  const sources: Source[] = [];
-  vi.stubGlobal(
-    "EventSource",
-    class extends Source {
-      constructor(url: string) {
-        super(url);
-        sources.push(this);
-      }
-    },
-  );
+  const sources = stubEventSource();
   const { listen } = await transport();
 
   const seen: unknown[] = [];
@@ -79,14 +91,43 @@ it("forwards server-sent notices to the listener", async () => {
   });
   const stream = sources[0];
   expect(stream?.url).toBe("/events");
-  stream?.listeners.get("notice")?.({
-    data: JSON.stringify({ kind: "engine_changed" }),
-  } as MessageEvent<string>);
+  stream?.fire("notice", { kind: "engine_changed" });
   expect(seen).toEqual([{ kind: "engine_changed" }]);
 
   off();
-  stream?.listeners.get("notice")?.({
-    data: JSON.stringify({ kind: "ranking_changed" }),
-  } as MessageEvent<string>);
+  stream?.fire("notice", { kind: "ranking_changed" });
   expect(seen).toEqual([{ kind: "engine_changed" }]);
+});
+
+it("does not reset on the first stream open, but does on a reconnect", async () => {
+  const sources = stubEventSource();
+  const { listen } = await transport();
+
+  const seen: unknown[] = [];
+  await listen("notice", (event) => {
+    seen.push(event.payload);
+  });
+  const stream = sources[0];
+  expect(stream).toBeDefined();
+
+  stream?.fire("open");
+  expect(seen).toEqual([]);
+
+  stream?.fire("open");
+  expect(seen).toEqual([{ kind: "invalidate_all" }]);
+});
+
+it("resets when the first connection succeeds after a failed attempt", async () => {
+  const sources = stubEventSource();
+  const { listen } = await transport();
+
+  const seen: unknown[] = [];
+  await listen("notice", (event) => {
+    seen.push(event.payload);
+  });
+  const stream = sources[0];
+
+  stream?.fire("error");
+  stream?.fire("open");
+  expect(seen).toEqual([{ kind: "invalidate_all" }]);
 });

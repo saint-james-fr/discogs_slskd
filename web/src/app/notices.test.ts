@@ -126,8 +126,11 @@ it("refreshes the rail facets (and the dock that reads them) when a release noti
 
   await waitFor(
     () => {
-      // Dock no longer has its own transferring list_releases; it shares the unscoped limit-0 rail query.
-      expect(requests.some((request) => request.limit === 0 && request.status === null)).toBe(true);
+      // The dock shares the rail's unscoped limit-0 query, so a release notice refreshes it once — with no second
+      // transferring-only list_releases.
+      const zeroLimit = requests.filter((request) => request.limit === 0);
+      expect(zeroLimit).toHaveLength(1);
+      expect(zeroLimit[0]?.status).toBeNull();
     },
     { timeout: 2_000 },
   );

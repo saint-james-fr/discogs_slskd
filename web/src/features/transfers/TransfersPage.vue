@@ -3,8 +3,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 
-import { releaseKeys } from "@/app/queries";
-import { commands, errorMessage, type ActiveTransferDto, type ReleaseRow } from "@/shared/ipc";
+import { releaseKeys, transfersDetailsKey } from "@/app/queries";
+import { commands, errorMessage, type ActiveTransferLineDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
@@ -37,15 +37,12 @@ const activeTab = computed((): TransferTab => {
  * N× `get_release` for `activeTransfers`; a notice storm made that the worst N+1 in the app.
  */
 const details = useQuery({
-  queryKey: ["transfers", "details"] as const,
+  queryKey: transfersDetailsKey,
   queryFn: () => commands.listActiveTransfers(),
   placeholderData: keepPreviousData,
 });
 
-type Line = { row: ReleaseRow; transfer: ActiveTransferDto };
-const lines = computed((): Line[] =>
-  (details.data.value ?? []).map((line) => ({ row: line.release, transfer: line.transfer })),
-);
+const lines = computed((): ActiveTransferLineDto[] => details.data.value ?? []);
 
 /** The counts are transfers, not releases: "2 queued" means two files waiting at a peer. */
 const counts = computed((): Record<TransferTab, number> => {
@@ -60,9 +57,10 @@ const shown = computed(() =>
 /** Cancel one file; its siblings keep running. */
 const client = useQueryClient();
 const cancel = useMutation({
-  mutationFn: (line: Line) => commands.cancelTransfer(line.row.id, line.transfer.position),
+  mutationFn: (line: ActiveTransferLineDto) =>
+    commands.cancelTransfer(line.release.id, line.transfer.position),
   onSuccess: () => {
-    void client.invalidateQueries({ queryKey: ["transfers", "details"] });
+    void client.invalidateQueries({ queryKey: transfersDetailsKey });
     void client.invalidateQueries({ queryKey: releaseKeys.lists() });
   },
 });
@@ -84,7 +82,7 @@ const loading = computed(() => details.isPending.value && details.data.value ===
  * Full-page error only with no usable payload (same posture as ReleasePage). A notice-storm refetch that
  * fails while previous data is still in the cache must not replace Queued with "store did not answer".
  */
-const loadFailed = computed(() => details.isError.value && lines.value.length === 0);
+const loadFailed = computed(() => details.isError.value && details.data.value === undefined);
 
 /** The shared row: cover, the record and the transfer reason, then the one action. */
 const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
@@ -114,12 +112,12 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
       name="transfer-row"
       class="list m-0 grid list-none divide-y divide-line p-0"
     >
-      <li v-for="line in shown" :key="`${String(line.row.id)}-${line.transfer.position}`">
+      <li v-for="line in shown" :key="`${String(line.release.id)}-${line.transfer.position}`">
         <UiListRow
-          :to="{ name: 'release', params: { id: line.row.id } }"
-          :thumb-url="line.row.thumbUrl"
-          :artist="line.row.artist"
-          :title="line.row.title"
+          :to="{ name: 'release', params: { id: line.release.id } }"
+          :thumb-url="line.release.thumbUrl"
+          :artist="line.release.artist"
+          :title="line.release.title"
           reveal-action
           :class="rowGrid"
         >

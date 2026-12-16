@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 
+import { transfersDetailsKey } from "@/app/queries";
 import { mockApp, onboarded, renderApp, row } from "@/app/testing";
 import type { ActiveTransferDto, ActiveTransferLineDto, CommandError } from "@/shared/ipc";
 
@@ -126,12 +128,34 @@ it("keeps queued lines when a later details refetch fails", async () => {
 
   const callsBefore = listActiveTransfers.mock.calls.length;
   refuseDetails = true;
-  await queryClient.invalidateQueries({ queryKey: ["transfers", "details"] });
+  await queryClient.invalidateQueries({ queryKey: transfersDetailsKey });
 
   await waitFor(() => {
     expect(listActiveTransfers.mock.calls.length).toBeGreaterThan(callsBefore);
   });
   expect(screen.getByText(/1 from flac-a/)).toBeTruthy();
+  expect(screen.queryByText("Could not load transfers")).toBeNull();
+});
+
+it("keeps the empty state when a later details refetch fails", async () => {
+  let refuseDetails = false;
+  const listActiveTransfers = vi.fn((): ActiveTransferLineDto[] | Promise<ActiveTransferLineDto[]> => {
+    if (refuseDetails) {
+      return refuse("store busy");
+    }
+    return [];
+  });
+  mockApp({ listActiveTransfers });
+  const { queryClient } = await renderApp("/transfers");
+
+  expect(await screen.findByRole("heading", { name: "Nothing downloading" })).toBeTruthy();
+
+  refuseDetails = true;
+  await queryClient.invalidateQueries({ queryKey: transfersDetailsKey });
+  await nextTick();
+
+  expect(queryClient.getQueryState(transfersDetailsKey)?.status).toBe("error");
+  expect(screen.getByRole("heading", { name: "Nothing downloading" })).toBeTruthy();
   expect(screen.queryByText("Could not load transfers")).toBeNull();
 });
 

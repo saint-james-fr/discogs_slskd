@@ -11,7 +11,7 @@ use domain::{
 use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
-use super::store::{list_active_transfers, load_release, load_releases};
+use super::store::{load_release, load_releases};
 use crate::jobs::{JobFailure, RELEASE_LIMIT, failures_for_release};
 use crate::settings::read_ranking;
 use crate::store::StoreError;
@@ -147,34 +147,34 @@ pub struct ActiveTransferLine {
     pub transfer: ActiveTransfer,
 }
 
-/// Every in-flight transfer across the library, with the release summary the Transfers page needs.
+/// Every in-flight transfer across the library, ordered like the Collection list (artist, then title), with the
+/// release summary the Transfers page needs.
 ///
-/// One store read for the Transfers page: avoids N× `get_release` over HTTP (issue #78 P3). Ranking and search
-/// activity are skipped — the page only paints artist, title, cover and the transfer line.
+/// One store read for the Transfers page: avoids N× `get_release` over HTTP (issue #78 P3). The summary comes from
+/// the stored rollup and search-activity column; exact ranked progress is not computed because the page only paints
+/// the release row and transfer line.
 pub fn list_active_transfer_lines(
     conn: &Connection,
 ) -> Result<Vec<ActiveTransferLine>, StoreError> {
-    let actives = list_active_transfers(conn)?;
-    let mut ids: Vec<ReleaseId> = actives.iter().map(|row| row.release_id).collect();
-    ids.sort_by_key(|id| id.0);
-    ids.dedup();
+    let mut summaries = Vec::new();
+    {
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {} FROM releases r
+             WHERE r.active_transfer_count > 0
+             ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id",
+            *SUMMARY_COLUMNS
+        ))?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            summaries.push(summary_from_row(row)?);
+        }
+    }
+    let ids: Vec<ReleaseId> = summaries.iter().map(|summary| summary.id).collect();
     let releases = load_releases(conn, &ids)?;
-    let mut lines = Vec::with_capacity(actives.len());
-    for id in ids {
-        let Some(release) = releases.get(&id) else {
+    let mut lines = Vec::with_capacity(ids.len());
+    for summary in summaries {
+        let Some(release) = releases.get(&summary.id) else {
             continue;
-        };
-        let rollup = Rollup::of(release);
-        let summary = ReleaseSummary {
-            id: release.id,
-            artist: release.catalog.artist.clone(),
-            title: release.catalog.title.clone(),
-            year: release.catalog.year,
-            thumb_url: release.catalog.thumb_url.clone(),
-            scope: release.scope,
-            rollup,
-            progress: TrackProgress::from_rollup(rollup),
-            search: SearchActivity::Idle,
         };
         for transfer in release
             .transfers

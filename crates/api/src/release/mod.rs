@@ -296,31 +296,25 @@ pub struct ActiveTransferLineDto {
 pub async fn list_active_transfers<D, S, C>(
     app: &Api<D, S, C>,
 ) -> Result<Vec<ActiveTransferLineDto>, CommandError> {
-    let (lines, speeds) = app
+    let lines = app
         .read(|conn| {
-            let lines = release::list_active_transfer_lines(conn)?;
-            let speeds: Vec<(String, Option<dss_core::transfer::speed::Speed>)> = lines
-                .iter()
-                .map(|line| {
-                    (
-                        line.transfer.id.0.clone(),
-                        dss_core::transfer::speed::speed_of(conn, &line.transfer.id.0),
-                    )
-                })
-                .collect();
-            Ok::<_, dss_core::store::StoreError>((lines, speeds))
+            release::list_active_transfer_lines(conn).map(|lines| {
+                lines
+                    .into_iter()
+                    .map(|line| {
+                        let speed = dss_core::transfer::speed::speed_of(conn, &line.transfer.id.0);
+                        (line.summary, active_transfer_dto(&line.transfer, speed))
+                    })
+                    .collect::<Vec<_>>()
+            })
         })
         .await?;
     lines
         .into_iter()
-        .map(|line| {
-            let speed = speeds
-                .iter()
-                .find(|(id, _)| id == &line.transfer.id.0)
-                .and_then(|(_, speed)| *speed);
+        .map(|(summary, transfer)| {
             Ok(ActiveTransferLineDto {
-                release: release_row(&line.summary)?,
-                transfer: active_transfer_dto(&line.transfer, speed),
+                release: release_row(&summary)?,
+                transfer,
             })
         })
         .collect()
@@ -336,22 +330,20 @@ pub async fn get_release<D, S, C>(
 ) -> Result<Option<ReleaseView>, CommandError> {
     let id = ReleaseId(i64::from(release_id));
     // The speeds come from the same read as the release, so the page's numbers and its rows cannot disagree.
-    let Some((detail, speeds)) = app
+    let Some((detail, active_transfers)) = app
         .read(move |conn| {
             let Some(detail) = release::get_release(conn, id)? else {
                 return Ok(None);
             };
-            let speeds: Vec<(String, Option<dss_core::transfer::speed::Speed>)> = detail
+            let active_transfers = detail
                 .active_transfers
                 .iter()
                 .map(|transfer| {
-                    (
-                        transfer.id.0.clone(),
-                        dss_core::transfer::speed::speed_of(conn, &transfer.id.0),
-                    )
+                    let speed = dss_core::transfer::speed::speed_of(conn, &transfer.id.0);
+                    active_transfer_dto(transfer, speed)
                 })
-                .collect();
-            Ok::<_, dss_core::store::StoreError>(Some((detail, speeds)))
+                .collect::<Vec<_>>();
+            Ok::<_, dss_core::store::StoreError>(Some((detail, active_transfers)))
         })
         .await?
     else {
@@ -395,17 +387,7 @@ pub async fn get_release<D, S, C>(
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
         plan: plan_dto(&detail.plan),
         last_search: detail.last_search.map(last_search_dto),
-        active_transfers: detail
-            .active_transfers
-            .iter()
-            .map(|transfer| {
-                let speed = speeds
-                    .iter()
-                    .find(|(id, _)| id == &transfer.id.0)
-                    .and_then(|(_, speed)| *speed);
-                active_transfer_dto(transfer, speed)
-            })
-            .collect(),
+        active_transfers,
         timeline,
         failures: detail
             .failures

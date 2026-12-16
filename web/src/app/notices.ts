@@ -13,6 +13,7 @@ import {
   needsYouQuery,
   releaseKeys,
   settingsQuery,
+  transfersDetailsKey,
 } from "./queries";
 
 /**
@@ -30,9 +31,6 @@ const menuDestination = (page: string): { name: string } | undefined => {
   }
 };
 
-/** The Transfers page's per-file detail read, keyed under a prefix so one release notice can refresh it. */
-const transfersDetails = ["transfers", "details"] as const;
-
 /** The one place a backend notice becomes stale queries. A new notice kind doesn't compile until handled. */
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
@@ -46,7 +44,7 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
         needsYouQuery.queryKey,
         jobsQuery.queryKey,
         handlingQuery.queryKey,
-        transfersDetails,
+        transfersDetailsKey,
       ];
       if (notice.library_disk) {
         keys.push(releaseArtworkKey(notice.release));
@@ -87,7 +85,7 @@ const slowKeys = new Set([
   keyId(handlingQuery.queryKey),
   keyId(releaseKeys.lists()),
   keyId(releaseKeys.details()),
-  keyId([...transfersDetails]),
+  keyId(transfersDetailsKey),
 ]);
 
 /**
@@ -96,9 +94,9 @@ const slowKeys = new Set([
  * A download burst emits a release change per queued file, and every change touches Needs you, the list and the
  * queue. Refetching each one saturates the read pool, so a burst coalesces into one refresh per window; the page's
  * own optimistic update covers the gap. A single notice (a click, a menu action) flushes on the next tick, so an
- * isolated action does not pay the window. `invalidate_all` uses the slow window too: SSE hello plus a lagging
- * subscriber can emit many in a row while the client is refetching; an immediate full invalidation per event saturates
- * the read pool and never catches up.
+ * isolated action does not pay the window. `invalidate_all` uses the slow window too: a lagging subscriber or a
+ * reconnecting browser can emit many in a row while the client is refetching; an immediate full invalidation per
+ * event saturates the read pool and never catches up.
  */
 export const bridgeNotices = (client: QueryClient, router?: Router) => {
   let pending: Pending = { keys: new Map(), everything: false };
@@ -169,8 +167,8 @@ export const bridgeNotices = (client: QueryClient, router?: Router) => {
       return;
     }
     if (payload.kind === "invalidate_all") {
-      // Full invalidation subsumes narrower pending work. Coalesce on the slow window so hello + lag during a refetch
-      // cannot schedule hundreds of full refetches per minute.
+      // Full invalidation subsumes narrower pending work. Coalesce on the slow window so a lag or reconnect during a
+      // refetch cannot schedule hundreds of full refetches per minute.
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
