@@ -173,6 +173,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getSettings: () => onboarded,
     getEngineStatus: () => engineReady,
     listReleases: () => page([]),
+    listActiveTransfers: () => [],
     getNeedsYou: () => needsYouEmpty,
     getAuto: () => autoIdle,
     getHandling: () => [],

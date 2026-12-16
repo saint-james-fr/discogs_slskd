@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { useRoute } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
-import { commands, errorMessage, type ActiveTransferDto, type ListRequest } from "@/shared/ipc";
+import { commands, errorMessage, type ActiveTransferDto, type ReleaseRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
@@ -32,50 +32,20 @@ const activeTab = computed((): TransferTab => {
   return typeof named === "string" && isTransferTab(named) ? named : "downloading";
 });
 
-const listRequest: ListRequest = {
-  scope: null,
-  status: "transferring",
-  incomplete: false,
-  genre: null,
-  style: null,
-  decade: null,
-  letter: null,
-  text: null,
-  sort: "artist",
-  offset: 0,
-  limit: 100,
-};
-
-const page = useQuery({
-  queryKey: releaseKeys.list(listRequest),
-  queryFn: () => commands.listReleases(listRequest),
-  // A release_changed burst invalidates this list often; keep the last good page so a failed refetch
-  // does not blank Transfers while the dock still shows the same transferring count.
-  placeholderData: keepPreviousData,
-});
-
-const rows = computed(() => page.data.value?.rows ?? []);
-
-/** One line per transfer. The transfers live on the release, so the page reads each one it listed. */
+/**
+ * One command for every in-flight file (issue #78 P3). The old path listed transferring releases then
+ * N× `get_release` for `activeTransfers`; a notice storm made that the worst N+1 in the app.
+ */
 const details = useQuery({
-  queryKey: computed(() => ["transfers", "details", rows.value.map((row) => row.id)]),
-  enabled: computed(() => rows.value.length > 0),
+  queryKey: ["transfers", "details"] as const,
+  queryFn: () => commands.listActiveTransfers(),
   placeholderData: keepPreviousData,
-  queryFn: async () => {
-    // One release failing under load must not wipe every line (Promise.all would).
-    const settled = await Promise.allSettled(rows.value.map((row) => commands.getRelease(row.id)));
-    return settled.flatMap((result, index) => {
-      const row = rows.value[index];
-      if (result.status !== "fulfilled" || !result.value || !row) {
-        return [];
-      }
-      return result.value.activeTransfers.map((transfer) => ({ row, transfer }));
-    });
-  },
 });
 
-type Line = { row: (typeof rows.value)[number]; transfer: ActiveTransferDto };
-const lines = computed((): Line[] => details.data.value ?? []);
+type Line = { row: ReleaseRow; transfer: ActiveTransferDto };
+const lines = computed((): Line[] =>
+  (details.data.value ?? []).map((line) => ({ row: line.release, transfer: line.transfer })),
+);
 
 /** The counts are transfers, not releases: "2 queued" means two files waiting at a peer. */
 const counts = computed((): Record<TransferTab, number> => {
@@ -109,20 +79,12 @@ const tabItems = computed((): TabItem[] =>
 
 const empty = computed(() => tabEmpty[activeTab.value]);
 /** Skeleton only when there is nothing to show yet — not on every background refetch. */
-const loading = computed(
-  () =>
-    (page.isPending.value && page.data.value === undefined) ||
-    (rows.value.length > 0 && details.isPending.value && lines.value.length === 0),
-);
+const loading = computed(() => details.isPending.value && details.data.value === undefined);
 /**
  * Full-page error only with no usable payload (same posture as ReleasePage). A notice-storm refetch that
  * fails while previous data is still in the cache must not replace Queued with "store did not answer".
  */
-const loadFailed = computed(
-  () =>
-    (page.isError.value && page.data.value === undefined) ||
-    (details.isError.value && lines.value.length === 0 && rows.value.length > 0),
-);
+const loadFailed = computed(() => details.isError.value && lines.value.length === 0);
 
 /** The shared row: cover, the record and the transfer reason, then the one action. */
 const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";

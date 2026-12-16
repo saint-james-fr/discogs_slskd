@@ -28,6 +28,6 @@ pub use palette::{Hit, palette};
 #[cfg(any(debug_assertions, feature = "testing"))]
 pub use summary::list_summaries;
 pub use summary::{
-    ActiveTransfer, Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary, SearchActivity,
-    get_release, history,
+    ActiveTransfer, ActiveTransferLine, Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary,
+    SearchActivity, get_release, history, list_active_transfer_lines,
 };

@@ -640,6 +640,11 @@ mockCommands({
   saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),
   repairRollups: () => ({ releases: 0, statuses: 0 }),
   listReleases: ({ request }) => seededList(request),
+  listActiveTransfers: () =>
+    seededList({ scope: null, status: "transferring" }).rows.flatMap((release) => {
+      const view = releaseView(release.id);
+      return view.activeTransfers.map((transfer) => ({ release, transfer }));
+    }),
   getRelease: ({ releaseId }) => releaseView(releaseId),
   getStatistics: () => ({
     accounting: {

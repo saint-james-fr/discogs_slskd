@@ -2,9 +2,8 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { releaseKeys } from "@/app/queries";
-import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
-import type { ActiveTransferDto, CommandError, LibraryPage, ReleaseView } from "@/shared/ipc";
+import { mockApp, onboarded, renderApp, row } from "@/app/testing";
+import type { ActiveTransferDto, ActiveTransferLineDto, CommandError } from "@/shared/ipc";
 
 /** How a refused command arrives: Tauri rejects with the serialized `CommandError`, not an `Error`. */
 const refuse = (message: string) => {
@@ -33,32 +32,15 @@ const downloadingTransfer: ActiveTransferDto = {
   expectedSize: 9_600_000,
 };
 
-const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfer]): ReleaseView => ({
+const line = (id: number, transfer: ActiveTransferDto): ActiveTransferLineDto => ({
   release: row({ id, status: "transferring", filed: 1, wanted: 3 }),
-  genres: [],
-  styles: [],
-  label: null,
-  catalogNumber: null,
-  format: null,
-  coverUrl: null,
-  discogsUrl: null,
-  libraryFolder: null,
-  tracks: [],
-  candidates: [],
-  plan: { picks: [], leftOut: [], totalBytes: 0 },
-  lastSearch: null,
-  activeTransfers: transfers,
-  timeline: [],
-  primary: { kind: "cancel", label: "Cancel downloads" },
-  failures: [],
+  transfer,
 });
 
 it("lists the files moving first", async () => {
-  const rows = [row({ id: 5, status: "transferring" })];
   mockApp({
     getSettings: () => onboarded,
-    listReleases: () => page(rows, rows.length),
-    getRelease: ({ releaseId }) => releaseView(releaseId, [downloadingTransfer]),
+    listActiveTransfers: () => [line(5, downloadingTransfer)],
   });
   vi.setSystemTime(new Date(1_700_000_000_000));
   await renderApp("/transfers");
@@ -73,11 +55,8 @@ it("lists the files moving first", async () => {
 });
 
 it("counts and splits transfers by the tab that means them, each tab its own address", async () => {
-  const rows = [row({ id: 5, status: "transferring" }), row({ id: 6, status: "transferring" })];
   mockApp({
-    listReleases: () => page(rows, rows.length),
-    getRelease: ({ releaseId }) =>
-      releaseView(releaseId, releaseId === 5 ? [queuedTransfer] : [downloadingTransfer]),
+    listActiveTransfers: () => [line(5, queuedTransfer), line(6, downloadingTransfer)],
   });
   const { router } = await renderApp("/transfers");
 
@@ -100,10 +79,8 @@ it("counts and splits transfers by the tab that means them, each tab its own add
 });
 
 it("draws a bar only once bytes are moving, not while a file waits at a peer", async () => {
-  const rows = [row({ id: 5, status: "transferring" })];
   mockApp({
-    listReleases: () => page(rows, rows.length),
-    getRelease: ({ releaseId }) => releaseView(releaseId, [queuedTransfer]),
+    listActiveTransfers: () => [line(5, queuedTransfer)],
   });
   await renderApp("/transfers?tab=queued");
 
@@ -112,7 +89,7 @@ it("draws a bar only once bytes are moving, not while a file waits at a peer", a
 });
 
 it("gives each empty tab its own words", async () => {
-  mockApp({ listReleases: () => page([]) });
+  mockApp({ listActiveTransfers: () => [] });
   const { router } = await renderApp("/transfers");
 
   expect(await screen.findByRole("heading", { name: "Nothing downloading" })).toBeTruthy();
@@ -122,10 +99,8 @@ it("gives each empty tab its own words", async () => {
 
 it("cancels one file without touching the rest of the release", async () => {
   const cancelTransfer = vi.fn(() => null);
-  const rows = [row({ id: 5, status: "transferring" })];
   mockApp({
-    listReleases: () => page(rows, rows.length),
-    getRelease: ({ releaseId }) => releaseView(releaseId, [downloadingTransfer]),
+    listActiveTransfers: () => [line(5, downloadingTransfer)],
     cancelTransfer,
   });
   await renderApp("/transfers");
@@ -135,56 +110,35 @@ it("cancels one file without touching the rest of the release", async () => {
   expect(cancelTransfer).toHaveBeenCalledWith({ releaseId: 5, position: "2" });
 });
 
-it("keeps queued lines when a later list refetch fails", async () => {
-  const rows = [row({ id: 5, status: "transferring" })];
-  let refuseList = false;
-  const listReleases = vi.fn((): LibraryPage | Promise<LibraryPage> => {
-    if (refuseList) {
+it("keeps queued lines when a later details refetch fails", async () => {
+  let refuseDetails = false;
+  const listActiveTransfers = vi.fn((): ActiveTransferLineDto[] | Promise<ActiveTransferLineDto[]> => {
+    if (refuseDetails) {
       return refuse("store busy");
     }
-    return page(rows, rows.length);
+    return [line(5, queuedTransfer)];
   });
-  mockApp({
-    listReleases,
-    getRelease: ({ releaseId }) => releaseView(releaseId, [queuedTransfer]),
-  });
+  mockApp({ listActiveTransfers });
   const { queryClient, router } = await renderApp("/transfers?tab=queued");
 
   expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
   expect(router.currentRoute.value.query).toEqual({ tab: "queued" });
 
-  const callsBefore = listReleases.mock.calls.length;
-  refuseList = true;
-  await queryClient.invalidateQueries({ queryKey: releaseKeys.lists() });
+  const callsBefore = listActiveTransfers.mock.calls.length;
+  refuseDetails = true;
+  await queryClient.invalidateQueries({ queryKey: ["transfers", "details"] });
 
   await waitFor(() => {
-    expect(listReleases.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(listActiveTransfers.mock.calls.length).toBeGreaterThan(callsBefore);
   });
   expect(screen.getByText(/1 from flac-a/)).toBeTruthy();
   expect(screen.queryByText("Could not load transfers")).toBeNull();
 });
 
 it("says the store did not answer only when the first list never arrives", async () => {
-  mockApp({ listReleases: () => refuse("store busy") });
+  mockApp({ listActiveTransfers: () => refuse("store busy") });
   await renderApp("/transfers");
 
   expect(await screen.findByRole("heading", { name: "Could not load transfers" })).toBeTruthy();
   expect(screen.getByText("The app's store did not answer.")).toBeTruthy();
-});
-
-it("keeps sibling lines when one release detail fails under load", async () => {
-  const rows = [row({ id: 5, status: "transferring" }), row({ id: 6, status: "transferring" })];
-  mockApp({
-    listReleases: () => page(rows, rows.length),
-    getRelease: ({ releaseId }) => {
-      if (releaseId === 6) {
-        return refuse("store busy");
-      }
-      return releaseView(releaseId, [queuedTransfer]);
-    },
-  });
-  await renderApp("/transfers?tab=queued");
-
-  expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
-  expect(screen.queryByText("Could not load transfers")).toBeNull();
 });

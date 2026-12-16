@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import { autoQuery, settingsQuery } from "@/app/queries";
+import { autoQuery, railCountsQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type AutoScopeDto, type DecadeDto } from "@/shared/ipc";
 import UiMultiSelect, { type MultiSelectOption } from "@/shared/ui/UiMultiSelect.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
@@ -18,24 +18,8 @@ const letterOptions: SelectOption<string>[] = [
   { value: "#", label: "Other characters" },
 ];
 
-/** The counts that make a picker useful: the same facet vocabulary the collection uses. */
-const facets = useQuery({
-  queryKey: ["auto-scope-facets"] as const,
-  queryFn: () =>
-    commands.listReleases({
-      scope: null,
-      status: null,
-      incomplete: false,
-      genre: null,
-      style: null,
-      decade: null,
-      letter: null,
-      text: null,
-      sort: "artist",
-      offset: 0,
-      limit: 0,
-    }),
-});
+/** Same unscoped limit-0 facets the rail already reads — one query key, not a fourth `list_releases`. */
+const facets = useQuery(railCountsQuery);
 
 const empty = (): AutoScopeDto => ({
   status: null,

@@ -9,6 +9,14 @@ use crate::ipc::Api;
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+pub(super) async fn list_active_transfers(
+    api: State<'_, Api>,
+) -> Result<Vec<dss_api::release::ActiveTransferLineDto>, CommandError> {
+    dss_api::release::list_active_transfers(&api).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 pub(super) async fn get_release(
     api: State<'_, Api>,
     release_id: u32,

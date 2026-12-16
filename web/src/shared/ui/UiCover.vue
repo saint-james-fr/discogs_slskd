@@ -62,6 +62,8 @@ const sizeClass = computed(() => {
     :class="sizeClass"
   >
     <!-- Fill the box: an unsized <img> draws at its natural size and the box clips it to one corner. -->
+    <!-- Discogs thumbs are external (issue #78 P4): lazy + low priority so a 100-row Collection page does not
+         contend with `/api` on cold load. Not proxied — network panel noise is expected when filtering Img. -->
     <img
       v-if="usable()"
       class="h-full w-full object-cover"
@@ -69,6 +71,7 @@ const sizeClass = computed(() => {
       :alt="alt"
       loading="lazy"
       decoding="async"
+      fetchpriority="low"
       @error="broken = true"
     />
     <span

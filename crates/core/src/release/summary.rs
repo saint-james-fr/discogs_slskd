@@ -11,7 +11,7 @@ use domain::{
 use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
-use super::store::load_release;
+use super::store::{list_active_transfers, load_release, load_releases};
 use crate::jobs::{JobFailure, RELEASE_LIMIT, failures_for_release};
 use crate::settings::read_ranking;
 use crate::store::StoreError;
@@ -138,6 +138,56 @@ pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreErr
         summaries.push(summary_from_row(row)?);
     }
     Ok(summaries)
+}
+
+/// One active transfer with the release row the Transfers page shows beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveTransferLine {
+    pub summary: ReleaseSummary,
+    pub transfer: ActiveTransfer,
+}
+
+/// Every in-flight transfer across the library, with the release summary the Transfers page needs.
+///
+/// One store read for the Transfers page: avoids N× `get_release` over HTTP (issue #78 P3). Ranking and search
+/// activity are skipped — the page only paints artist, title, cover and the transfer line.
+pub fn list_active_transfer_lines(
+    conn: &Connection,
+) -> Result<Vec<ActiveTransferLine>, StoreError> {
+    let actives = list_active_transfers(conn)?;
+    let mut ids: Vec<ReleaseId> = actives.iter().map(|row| row.release_id).collect();
+    ids.sort_by_key(|id| id.0);
+    ids.dedup();
+    let releases = load_releases(conn, &ids)?;
+    let mut lines = Vec::with_capacity(actives.len());
+    for id in ids {
+        let Some(release) = releases.get(&id) else {
+            continue;
+        };
+        let rollup = Rollup::of(release);
+        let summary = ReleaseSummary {
+            id: release.id,
+            artist: release.catalog.artist.clone(),
+            title: release.catalog.title.clone(),
+            year: release.catalog.year,
+            thumb_url: release.catalog.thumb_url.clone(),
+            scope: release.scope,
+            rollup,
+            progress: TrackProgress::from_rollup(rollup),
+            search: SearchActivity::Idle,
+        };
+        for transfer in release
+            .transfers
+            .iter()
+            .filter(|transfer| transfer.state.is_active())
+        {
+            lines.push(ActiveTransferLine {
+                summary: summary.clone(),
+                transfer: active_transfer(release, transfer),
+            });
+        }
+    }
+    Ok(lines)
 }
 
 /// One release, from one consistent load: the rollup is computed from the same tracks it returns.

@@ -3,9 +3,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 
-import { commands, type ListRequest } from "@/shared/ipc";
-
-import { releaseKeys } from "./queries";
+import { railCountsQuery } from "./queries";
 
 /**
  * The foot of the window: what is moving right now, everywhere in the app.
@@ -17,31 +15,18 @@ import { releaseKeys } from "./queries";
  * bottom of the window that acts on ids from another page.
  *
  * So: this is the transport half, and nothing else. It appears only when something is downloading, it names totals
- * rather than one release, and it takes you to Transfers.
+ * rather than one release, and it takes you to Transfers. The count is the rail's `transferring` facet — same
+ * limit-0 `list_releases` the shell already reads — so the dock does not fire a second command.
  */
 const router = useRouter();
 
-const downloading: ListRequest = {
-  scope: null,
-  status: "transferring",
-  incomplete: false,
-  genre: null,
-  style: null,
-  decade: null,
-  letter: null,
-  text: null,
-  sort: "artist",
-  offset: 0,
-  limit: 0,
-};
-
-const page = useQuery({
-  queryKey: releaseKeys.list(downloading),
-  queryFn: () => commands.listReleases(downloading),
-});
+const railCounts = useQuery(railCountsQuery);
 
 /** Releases, not files: the exact per-file count is the Transfers page's job. A total is all a foot strip should say. */
-const count = computed(() => page.data.value?.total ?? 0);
+const count = computed(() => {
+  const statuses = railCounts.data.value?.facets.statuses ?? [];
+  return statuses.find((facet) => facet.value === "transferring")?.count ?? 0;
+});
 
 const open = () => {
   void router.push({ name: "transfers" });

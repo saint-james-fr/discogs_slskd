@@ -284,6 +284,48 @@ pub struct LastSearchDto {
     pub found: u32,
 }
 
+/// One Transfers-page line: the release row plus one active file.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveTransferLineDto {
+    pub release: ReleaseRow,
+    pub transfer: ActiveTransferDto,
+}
+
+/// Every in-flight transfer in one command — the Transfers page's list without N× `get_release`.
+pub async fn list_active_transfers<D, S, C>(
+    app: &Api<D, S, C>,
+) -> Result<Vec<ActiveTransferLineDto>, CommandError> {
+    let (lines, speeds) = app
+        .read(|conn| {
+            let lines = release::list_active_transfer_lines(conn)?;
+            let speeds: Vec<(String, Option<dss_core::transfer::speed::Speed>)> = lines
+                .iter()
+                .map(|line| {
+                    (
+                        line.transfer.id.0.clone(),
+                        dss_core::transfer::speed::speed_of(conn, &line.transfer.id.0),
+                    )
+                })
+                .collect();
+            Ok::<_, dss_core::store::StoreError>((lines, speeds))
+        })
+        .await?;
+    lines
+        .into_iter()
+        .map(|line| {
+            let speed = speeds
+                .iter()
+                .find(|(id, _)| id == &line.transfer.id.0)
+                .and_then(|(_, speed)| *speed);
+            Ok(ActiveTransferLineDto {
+                release: release_row(&line.summary)?,
+                transfer: active_transfer_dto(&line.transfer, speed),
+            })
+        })
+        .collect()
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"

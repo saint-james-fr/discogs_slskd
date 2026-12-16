@@ -1,6 +1,7 @@
 export { commands, events } from "./bindings";
 export type {
   ActiveTransferDto,
+  ActiveTransferLineDto,
   AutoScopeDto,
   BatchResultDto,
   BatchRowDto,
