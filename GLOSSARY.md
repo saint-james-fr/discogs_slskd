@@ -12,6 +12,10 @@ _Avoid_: Album (when you mean the Discogs entity), row (in UI lists).
 One row on a release tracklist (position + title). The app matches files and Soulseek results to tracks, not the other way around.
 _Avoid_: File (a track may be missing on disk), song (too informal for specs).
 
+**Position**:
+A track's identity on its release: `3`, `A2`, `1-04`. Unique per release. When Discogs lists the same plain number on several rows ("1" on every track of a digital release), positions are numbered by sleeve order (`1`, `2`, `3`). A repeated side letter keeps a suffix (`A`, `A#2`). A release synced before that rule keeps its suffixes until **Check tracklist**, then **Refresh tracklist** (Maintenance, one row per release) renumbers it and carries filed files to their new positions by title.
+_Avoid_: Index, track number (the tag written from the position is a consequence, not the identity).
+
 **Scope**:
 Which slice of the catalog a list shows: collection, wantlist, or other (releases you track locally without Discogs collection membership).
 _Avoid_: Filter (scope is a product concept, not a generic query knob).

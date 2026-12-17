@@ -395,6 +395,52 @@ fn a_tracklist_refresh_carries_a_filed_file_to_its_new_position() {
 }
 
 #[test]
+fn a_tracklist_refresh_reindexes_a_release_stored_with_suffixed_positions() {
+    // Stored from a Discogs listing that said "1" on every row: the sync suffixed the repeats.
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .discogs(DiscogsId(42))
+        .tracks(&["1", "1#2", "1#3"])
+        .track_title("1", "Lumiere")
+        .track_title("1#2", "Maelle")
+        .track_title("1#3", "Sciel")
+        .filed("1#2", FileId(9))
+        .build()
+        .unwrap();
+    let fetched = FetchedRelease {
+        discogs: DiscogsId(42),
+        master_id: None,
+        catalog: catalog("Original Soundtrack"),
+        tracks: ["Lumiere", "Maelle", "Sciel"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, title)| FetchedTrack {
+                position: Position((index + 1).to_string()),
+                title: title.into(),
+                duration: None,
+            })
+            .collect(),
+    };
+    let decision = decide(
+        &release,
+        Input::TracklistReplaced(Box::new(fetched)),
+        &now_ctx(),
+    )
+    .unwrap();
+    let positions: Vec<String> = decision
+        .release
+        .tracks
+        .iter()
+        .map(|track| track.position.0.clone())
+        .collect();
+    assert_eq!(positions, ["1", "2", "3"]);
+    let second = decision.release.track(&Position("2".into())).unwrap();
+    assert!(
+        matches!(&second.outcome, TrackOutcome::Filed { file, .. } if *file == FileId(9)),
+        "the file follows its title to the new number"
+    );
+}
+
+#[test]
 fn manual_search_creates_an_other_release_with_every_track_wanted() {
     let d = decide(
         &Release::empty(ReleaseId(1)),
