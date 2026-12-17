@@ -260,7 +260,8 @@ const run = async () => {
   }
 };
 
-const download = async (suggestion: SuggestionDto, positions: string[] | null) => {
+/** `anyway` is the user's answer to a refusal about a file the matcher doubts: the whole folder, unchecked. */
+const download = async (suggestion: SuggestionDto, positions: string[] | null, anyway = false) => {
   const found = state.result;
   if (found === null || found.searchId === 0) {
     return;
@@ -270,31 +271,14 @@ const download = async (suggestion: SuggestionDto, positions: string[] | null) =
   }
   state.downloads[suggestion.rank] = { status: "starting" };
   try {
-    const release = await commands.downloadSuggestion(found.searchId, suggestion.rank, positions);
+    const release = anyway
+      ? await commands.downloadSuggestionUnverified(found.searchId, suggestion.rank)
+      : await commands.downloadSuggestion(found.searchId, suggestion.rank, positions);
     state.downloads[suggestion.rank] = { status: "started", release };
     state.statusLine =
       positions === null
         ? `Download started for ${suggestion.name}.`
         : `Download started for one track of ${suggestion.name}.`;
-  } catch (failure) {
-    state.downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
-  }
-};
-
-/** The strict download refused a file the matcher doubts and the user chose to take the folder anyway. */
-const downloadAnyway = async (suggestion: SuggestionDto) => {
-  const found = state.result;
-  if (found === null || found.searchId === 0) {
-    return;
-  }
-  if (state.downloads[suggestion.rank]?.status === "starting") {
-    return;
-  }
-  state.downloads[suggestion.rank] = { status: "starting" };
-  try {
-    const release = await commands.downloadSuggestionUnverified(found.searchId, suggestion.rank);
-    state.downloads[suggestion.rank] = { status: "started", release };
-    state.statusLine = `Download started for ${suggestion.name}.`;
   } catch (failure) {
     state.downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
   }
@@ -468,7 +452,7 @@ onBeforeUnmount(() => {
           :searching="state.searching"
           @toggle="toggle(suggestion)"
           @download="(positions) => download(suggestion, positions)"
-          @download-anyway="downloadAnyway(suggestion)"
+          @download-anyway="download(suggestion, null, true)"
         />
       </ul>
     </template>
