@@ -44,6 +44,9 @@ the app makes itself.
 - **A quality floor with an escape hatch.** Auto only queues copies at or above your format order. When every copy is
   below it, the release waits in **Needs you → Under your floor** instead of being downloaded; **Take anyway** is the
   explicit override.
+- **Refusals you can overrule.** A manual search download that the matcher refuses (a file whose length is more than
+  5 s off the Discogs duration, or whose name does not match the title) shows the reason and a **Download anyway**
+  button. It skips that check only; the floor still holds and automation never uses it.
 - **A human inbox, not a silent queue.** **Needs you** collects the releases that actually need a decision: errored
   writes, sources that disagree, incomplete tracklists, exhausted retries, stopped searches, fuzzy matches,
   below-floor copies and releases with no source yet.

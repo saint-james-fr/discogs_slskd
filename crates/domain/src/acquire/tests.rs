@@ -70,6 +70,62 @@ pub(crate) fn download_best_queues_a_transfer_per_track() {
 }
 
 #[test]
+pub(crate) fn download_anyway_takes_a_file_the_matcher_doubts() {
+    // Discogs says 3:30, the peer's file runs 200 s: more than 5 s off, so the strict download refuses it.
+    let release = release_with_source_on(
+        ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1"])
+            .duration("1", 210)
+            .build()
+            .unwrap(),
+    );
+    assert!(matches!(
+        download_best(&release, &ctx()),
+        Err(Rejected::NothingToDownload(
+            DownloadBlocked::UnverifiedFile { .. }
+        ))
+    ));
+    assert!(matches!(
+        download_best_automatic(&release, &ctx()),
+        Err(Rejected::NothingToDownload(
+            DownloadBlocked::UnverifiedFile { .. }
+        ))
+    ));
+
+    // The user's "Download anyway" queues the file, and records that the whole release was asked for.
+    let decision = download_best_unverified(&release, &ctx()).unwrap();
+    assert_eq!(decision.jobs.len(), 1);
+    assert_eq!(decision.release.transfers.len(), 1);
+    assert_eq!(
+        decision.release.download_requested_at,
+        Some(ctx().now),
+        "a later search may hand the release to another source"
+    );
+}
+
+#[test]
+pub(crate) fn download_anyway_keeps_the_quality_floor() {
+    let release = release_with_source_on(
+        ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1"])
+            .build()
+            .unwrap(),
+    );
+    let floor_ctx = Context {
+        ranking: RankRules {
+            floor: Some(crate::QualityTier::Wav),
+            ..RankRules::DEFAULT
+        },
+        ..ctx()
+    };
+    // Unverified is not below-floor: only "Take anyway" crosses the floor.
+    assert_eq!(
+        download_best_unverified(&release, &floor_ctx),
+        Err(Rejected::BelowQualityFloor)
+    );
+}
+
+#[test]
 pub(crate) fn automation_keeps_a_failed_source_rejected() {
     let mut release = release_with_source();
     // A failed transfer rejected this peer's source for the release (10.1).

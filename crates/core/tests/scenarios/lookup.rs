@@ -359,6 +359,43 @@ fn a_folder_with_a_repeated_position_leaves_no_empty_other_release() {
 }
 
 #[test]
+fn a_linked_folder_with_the_wrong_lengths_downloads_once_the_user_says_anyway() {
+    let mut w = World::new();
+    // The files run 150 s, the catalog says 210 s: the strict download cannot trust any of them.
+    w.slskd()
+        .add_peer(FakePeer::new("short").sharing_album_with_length(FOLDER, &TRACKS, "flac", 150));
+    let discogs = release_tracks(
+        3002,
+        "Broadcast - Tender Buttons",
+        &[
+            ("1", "Paper Girl"),
+            ("2", "Microscopic"),
+            ("3", "Black Cat"),
+        ],
+    );
+    w.discogs().add(&discogs);
+    let link = domain::lookup::CatalogLink::release(discogs.fetched);
+    let found = w.lookup_linked("broadcast tender buttons", LookupMode::Release, Some(&link));
+
+    let failure = w.download_suggestion_error(&found.suggestions[0], None);
+    assert!(
+        failure.contains("not a confident match") && failure.contains("length"),
+        "the refusal names the length: {failure}"
+    );
+
+    let id = w.download_suggestion_unverified(&found.suggestions[0]);
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 3, "every track was taken");
+    assert_eq!(
+        w.list().len(),
+        1,
+        "the retry reused the release the refusal made"
+    );
+}
+
+#[test]
 fn downloading_a_linked_release_files_the_track_that_was_asked_for() {
     let mut w = World::new();
     sharing(&mut w, "flac-full", "flac");

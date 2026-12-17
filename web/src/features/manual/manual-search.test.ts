@@ -7,6 +7,7 @@ import {
   coverageOf,
   deepLinkFromQuery,
   durationText,
+  isUnverifiedRefusal,
   emptyFields,
   matchLine,
   wordsOf,
@@ -114,4 +115,14 @@ it("reads only a link that names something, capped and trimmed", () => {
   expect(deepLinkFromQuery({ run: "1" })).toBeNull();
   expect(deepLinkFromQuery({ track: "x".repeat(300) })?.fields.track).toHaveLength(200);
   expect(deepLinkFromQuery({ artist: "Broadcast" })?.run).toBe(false);
+});
+
+it("offers to overrule only a refusal about a file the matcher doubts", () => {
+  expect(
+    isUnverifiedRefusal(
+      'cannot download: the file for track "1" is not a confident match (the length is more than 5 s off)',
+    ),
+  ).toBe(true);
+  expect(isUnverifiedRefusal('cannot download: no source folder holds track "2"')).toBe(false);
+  expect(isUnverifiedRefusal('tracklist has position "1" twice')).toBe(false);
 });

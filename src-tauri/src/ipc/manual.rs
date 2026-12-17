@@ -142,3 +142,14 @@ pub(super) async fn download_suggestion(
 ) -> Result<u32, CommandError> {
     dss_api::manual::download_suggestion(&api, search_id, rank, positions).await
 }
+
+/// "Download anyway" on a result the strict download refused: the whole folder, without the title and length check.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn download_suggestion_unverified(
+    api: State<'_, Api>,
+    search_id: u32,
+    rank: u32,
+) -> Result<u32, CommandError> {
+    dss_api::manual::download_suggestion_unverified(&api, search_id, rank).await
+}
