@@ -110,21 +110,12 @@ fn download_best_with(
     ctx: &Context,
     automatic: bool,
 ) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, None, false, true, automatic)?;
-    let mut decision = queue_mix(release, &picks, ctx, automatic)?;
-    // A whole-release download was asked for: if its source fails and a later release search finds another, the app
-    // may hand the release to that source without asking again. A cherry-picked track does not set this: taking the
-    // whole album after one track failed would be more than the user asked for.
-    decision.release.download_requested_at = Some(ctx.now);
-    Ok(decision)
+    queue_whole_release(release, ctx, Strictness::STRICT, automatic)
 }
 
-/// The user chose "Take anyway": below-floor sources are allowed too.
+/// The user chose "Take anyway": below-floor sources are allowed too, and no file is checked against its title.
 pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, None, true, false, false)?;
-    let mut decision = queue_mix(release, &picks, ctx, false)?;
-    decision.release.download_requested_at = Some(ctx.now);
-    Ok(decision)
+    queue_whole_release(release, ctx, Strictness::ANYTHING, false)
 }
 
 /// The user chose "Download anyway" after a refusal named a file the matcher does not trust: the same pick as
@@ -133,8 +124,49 @@ pub(crate) fn download_best_unverified(
     release: &Release,
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, None, false, false, false)?;
-    let mut decision = queue_mix(release, &picks, ctx, false)?;
+    queue_whole_release(release, ctx, Strictness::UNVERIFIED, false)
+}
+
+/// What a whole-release download may take: a source below the floor, a file the matcher does not trust.
+#[derive(Clone, Copy)]
+struct Strictness {
+    below_floor_allowed: bool,
+    verified_only: bool,
+}
+
+impl Strictness {
+    const STRICT: Self = Self {
+        below_floor_allowed: false,
+        verified_only: true,
+    };
+    const UNVERIFIED: Self = Self {
+        below_floor_allowed: false,
+        verified_only: false,
+    };
+    const ANYTHING: Self = Self {
+        below_floor_allowed: true,
+        verified_only: false,
+    };
+}
+
+fn queue_whole_release(
+    release: &Release,
+    ctx: &Context,
+    strictness: Strictness,
+    automatic: bool,
+) -> Result<Decision, Rejected> {
+    let picks = best_picks(
+        release,
+        ctx,
+        None,
+        strictness.below_floor_allowed,
+        strictness.verified_only,
+        automatic,
+    )?;
+    let mut decision = queue_mix(release, &picks, ctx, automatic)?;
+    // A whole-release download was asked for: if its source fails and a later release search finds another, the app
+    // may hand the release to that source without asking again. A cherry-picked track does not set this: taking the
+    // whole album after one track failed would be more than the user asked for.
     decision.release.download_requested_at = Some(ctx.now);
     Ok(decision)
 }
