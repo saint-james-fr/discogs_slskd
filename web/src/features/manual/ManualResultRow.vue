@@ -13,7 +13,7 @@ import UiPill from "@/shared/ui/UiPill.vue";
 
 import TrackStateIcon from "./TrackStateIcon.vue";
 import type { DownloadState } from "./manual-store";
-import { checkLabel, coverageOf, durationText } from "./manual-search";
+import { checkLabel, coverageOf, durationText, isUnverifiedRefusal } from "./manual-search";
 
 /**
  * One folder Soulseek offered. The whole row opens the tracklist, like a collection row opens a release; the
@@ -32,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [];
   download: [positions: string[] | null];
+  downloadAnyway: [];
 }>();
 
 const coverage = computed(() => coverageOf(props.suggestion, props.catalog));
@@ -53,6 +54,8 @@ const present = (index: number): boolean =>
 const starting = computed(() => props.download?.status === "starting");
 const started = computed(() => (props.download?.status === "started" ? props.download.release : null));
 const failure = computed(() => (props.download?.status === "failed" ? props.download.error : null));
+/** The refusal is about a file the matcher doubts, so the user may take the folder as it is. */
+const canTakeAnyway = computed(() => failure.value !== null && isUnverifiedRefusal(failure.value));
 
 /** Anywhere on the row opens it, except a control of its own: Download, Open release, a track's take button, or
  * the open panel. Buttons inside already stop their own click, but the guard keeps the meaning explicit. */
@@ -134,6 +137,9 @@ const onRowClick = (event: MouseEvent) => {
 
     <p v-if="started !== null" class="note" role="status">Download started for “{{ suggestion.name }}”.</p>
     <p v-if="failure !== null" class="note bad" role="alert">{{ failure }}</p>
+    <p v-if="canTakeAnyway" class="note-action">
+      <UiButton size="sm" icon="download" @click.stop="emit('downloadAnyway')">Download anyway</UiButton>
+    </p>
 
     <div v-if="expanded" class="details">
       <p class="folder">
@@ -260,6 +266,11 @@ const onRowClick = (event: MouseEvent) => {
   margin-inline-start: calc(var(--size-control-md) + var(--space-sm));
   color: var(--color-ok);
   font-size: var(--font-size-callout);
+}
+
+.note-action {
+  margin: 0;
+  margin-inline-start: calc(var(--size-control-md) + var(--space-sm));
 }
 
 .note.bad {

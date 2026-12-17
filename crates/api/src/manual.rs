@@ -290,6 +290,22 @@ pub async fn download_suggestion<D, S, C>(
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
 
+/// "Download anyway" on a result the strict download refused: the same download without the title and length check.
+pub async fn download_suggestion_unverified<D, S, C>(
+    app: &Api<D, S, C>,
+    search_id: u32,
+    rank: u32,
+) -> Result<u32, CommandError> {
+    let id = app
+        .download_suggestion_unverified(
+            search_id,
+            usize::try_from(rank).unwrap_or(usize::MAX),
+            None,
+        )
+        .await?;
+    Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
+}
+
 /// The queries to retry with when Soulseek ignores the full one. The network blocks some phrases outright
 /// ("Michael Jackson"), while the same words with the first letter wildcarded ("*ichael Jackson") or with that word
 /// dropped ("Jackson") answer immediately. The user's words still judge the folders; only the sent text changes.

@@ -31,6 +31,8 @@ export const commands = {
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
 	/**  Queue every wanted, missing track from the best ranked source. */
 	downloadBest: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best", { releaseId }, options),
+	/**  "Download anyway": the best source's files without the title and length check. */
+	downloadBestUnverified: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best_unverified", { releaseId }, options),
 	/**  Queue downloads for these positions from the best source. */
 	downloadTracks: (releaseId: number, positions: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("download_tracks", { releaseId, positions }, options),
 	/**  The page's Download: the exact files it showed. `whole_release` records that the user asked for the album. */
@@ -90,6 +92,8 @@ export const commands = {
 	 *  quickly and the page can launch another at once.
 	 */
 	downloadSuggestion: (searchId: number, rank: number, positions: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("download_suggestion", { searchId, rank, positions }, options),
+	/**  "Download anyway" on a result the strict download refused: the whole folder, without the title and length check. */
+	downloadSuggestionUnverified: (searchId: number, rank: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("download_suggestion_unverified", { searchId, rank }, options),
 	/**  Releases and tracks matching the typed words, best first. */
 	paletteHits: (text: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PaletteHitDto[]>("palette_hits", { text, limit }, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
@@ -1311,6 +1315,7 @@ export type MockCommandHandlers = {
     applyOnDiskArtworkVariant: (args: { releaseId: number; fingerprint: string }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
+    downloadBestUnverified: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     downloadPicks: (args: { releaseId: number; picks: PickDto[]; wholeRelease: boolean }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
@@ -1325,6 +1330,7 @@ export type MockCommandHandlers = {
     applyDiscogsMetadata: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     lookupSoulseek: (args: { requestId: string; artist: string; title: string; track: string; discogsRelease: number | null }) => LookupDto | Promise<LookupDto>,
     downloadSuggestion: (args: { searchId: number; rank: number; positions: string[] | null }) => number | Promise<number>,
+    downloadSuggestionUnverified: (args: { searchId: number; rank: number }) => number | Promise<number>,
     paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
@@ -1426,6 +1432,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "apply_on_disk_artwork_variant": return mockCommandHandler(mockHandlers.applyOnDiskArtworkVariant, "apply_on_disk_artwork_variant", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
+            case "download_best_unverified": return mockCommandHandler(mockHandlers.downloadBestUnverified, "download_best_unverified", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "download_picks": return mockCommandHandler(mockHandlers.downloadPicks, "download_picks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
@@ -1440,6 +1447,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "apply_discogs_metadata": return mockCommandHandler(mockHandlers.applyDiscogsMetadata, "apply_discogs_metadata", args);
             case "lookup_soulseek": return mockCommandHandler(mockHandlers.lookupSoulseek, "lookup_soulseek", args);
             case "download_suggestion": return mockCommandHandler(mockHandlers.downloadSuggestion, "download_suggestion", args);
+            case "download_suggestion_unverified": return mockCommandHandler(mockHandlers.downloadSuggestionUnverified, "download_suggestion_unverified", args);
             case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);

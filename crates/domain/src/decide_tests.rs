@@ -124,6 +124,9 @@ fn table_test_for(input: &Input) -> fn() {
         Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
         Input::AutoDownloadBest => crate::acquire::tests::automation_keeps_a_failed_source_rejected,
         Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
+        Input::DownloadBestUnverified => {
+            crate::acquire::tests::download_anyway_takes_a_file_the_matcher_doubts
+        }
         Input::CancelTransfers => crate::acquire::tests::cancelling_stops_the_active_transfers,
         Input::CancelTransfer { .. } => {
             crate::acquire::tests::cancelling_one_transfer_keeps_its_siblings_running
@@ -183,6 +186,7 @@ fn every_input_variant_has_a_table_test() {
         Input::DownloadBest,
         Input::AutoDownloadBest,
         Input::DownloadBestAnyway,
+        Input::DownloadBestUnverified,
         Input::CancelTransfers,
         Input::CancelTransfer {
             position: "1".into(),

@@ -596,6 +596,18 @@ pub async fn download_best<D, S, C>(
     Ok(app.handle(id, Input::DownloadBest, Origin::User).await?)
 }
 
+/// "Download anyway": the same as [`download_best`] without the title and length check. Sent only after a refusal
+/// named a file the matcher does not trust, so the user has seen what they are taking.
+pub async fn download_best_unverified<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(id, Input::DownloadBestUnverified, Origin::User)
+        .await?)
+}
+
 /// Queue downloads for these positions from the best source.
 pub async fn download_tracks<D, S, C>(
     app: &Api<D, S, C>,

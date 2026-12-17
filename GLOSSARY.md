@@ -134,6 +134,10 @@ _Avoid_: Bad file, rejected (say which rule failed).
 Explicit choice to queue a below-floor source — a deliberate override, not the default path.
 _Avoid_: Force download, ignore quality.
 
+**Download anyway**:
+Explicit choice, on a manual search result, to take a folder whose title or length the matcher does not trust. It skips that one check, never the quality floor, and automation never sends it.
+_Avoid_: Force download, Take anyway (that one crosses the quality floor).
+
 **Palette**:
 Command surface for navigation and actions plus catalog search hits — not the Soulseek search form.
 _Avoid_: Spotlight, omni box without saying what it searches.

@@ -201,6 +201,26 @@ impl World {
         Ok(id)
     }
 
+    /// "Download anyway": the same download after a refusal, without the title and length check on the whole folder.
+    pub fn download_suggestion_unverified(
+        &mut self,
+        suggestion: &domain::lookup::Suggestion,
+    ) -> ReleaseId {
+        let search = self.last_search.expect("a lookup before a download");
+        let app = self.app.clone();
+        let id = self
+            .runtime
+            .block_on(app.download_suggestion_unverified(search, suggestion.rank, None))
+            .expect("downloading a suggestion anyway");
+        self.timeline.record(
+            self.now(),
+            "user",
+            format!("downloaded {} anyway → release {}", suggestion.name, id.0),
+        );
+        let _sent = self.drain_notices();
+        id
+    }
+
     /// A download the lookup refuses (a folder whose file names repeat a position, say): the reason, as the page
     /// would show it, and nothing left behind.
     pub fn download_suggestion_error(
