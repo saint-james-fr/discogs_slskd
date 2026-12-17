@@ -168,6 +168,30 @@ impl App {
         rank: usize,
         positions: Option<Vec<Position>>,
     ) -> Result<domain::ReleaseId, ManualError> {
+        self.download_suggestion_with(search, rank, positions, false)
+            .await
+    }
+
+    /// "Download anyway": the same download, without the title and length check on the whole-folder download. Only
+    /// the page sends it, after a refusal named the file the matcher does not trust. Linked picks merge into the
+    /// release the refused attempt already made, so one retry never leaves two rows.
+    pub async fn download_suggestion_unverified(
+        &self,
+        search: u32,
+        rank: usize,
+        positions: Option<Vec<Position>>,
+    ) -> Result<domain::ReleaseId, ManualError> {
+        self.download_suggestion_with(search, rank, positions, true)
+            .await
+    }
+
+    async fn download_suggestion_with(
+        &self,
+        search: u32,
+        rank: usize,
+        positions: Option<Vec<Position>>,
+        allow_unverified: bool,
+    ) -> Result<domain::ReleaseId, ManualError> {
         let lookup = self
             .stored_lookup(search)
             .ok_or(ManualError::UnknownSearch)?;
@@ -232,7 +256,12 @@ impl App {
                     .await?;
             }
             _ => {
-                self.handle(id, Input::DownloadBest, Origin::User).await?;
+                let input = if allow_unverified {
+                    Input::DownloadBestUnverified
+                } else {
+                    Input::DownloadBest
+                };
+                self.handle(id, input, Origin::User).await?;
             }
         }
         Ok(id)

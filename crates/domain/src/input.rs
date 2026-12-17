@@ -55,6 +55,10 @@ pub enum Input {
     /// The same, taking a source below the quality floor: only ever sent because the user chose "Take anyway"
     /// (story 8.2). `DownloadBest` stays strict, so automation can never slip below the floor.
     DownloadBestAnyway,
+    /// `DownloadBest` without the title and length check: only ever sent because the user chose "Download anyway"
+    /// after a refusal named a file the matcher does not trust. The quality floor still applies, and automation
+    /// never sends it, so an unattended hunt stays strict.
+    DownloadBestUnverified,
     /// The user cancelled the active downloads (story 6.2): the tracks stop transferring and go back to missing.
     CancelTransfers,
     /// Cancel the one active transfer for a track, leaving its siblings running.

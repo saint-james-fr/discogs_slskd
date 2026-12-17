@@ -24,6 +24,13 @@ export const wordsOf = (fields: ManualFields): string =>
     .filter((part) => part !== "")
     .join(" ");
 
+/**
+ * Whether a refused download was refused for a file the matcher does not trust (its title or its length), the one
+ * refusal the user can overrule. The text is `DownloadBlocked::UnverifiedFile`'s; the core scenario
+ * `a_linked_folder_with_the_wrong_lengths_downloads_once_the_user_says_anyway` pins it.
+ */
+export const isUnverifiedRefusal = (message: string): boolean => message.includes("not a confident match");
+
 /** Whether a search can start: at least one of the three fields says something. */
 export const canSearch = (fields: ManualFields): boolean => wordsOf(fields) !== "";
 

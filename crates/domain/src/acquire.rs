@@ -127,6 +127,18 @@ pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<D
     Ok(decision)
 }
 
+/// The user chose "Download anyway" after a refusal named a file the matcher does not trust: the same pick as
+/// [`download_best`] without the title and length check. The quality floor still holds.
+pub(crate) fn download_best_unverified(
+    release: &Release,
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    let picks = best_picks(release, ctx, None, false, false, false)?;
+    let mut decision = queue_mix(release, &picks, ctx, false)?;
+    decision.release.download_requested_at = Some(ctx.now);
+    Ok(decision)
+}
+
 /// Queue downloads for a subset of positions, mixing sources when no single one covers them all.
 pub(crate) fn download_tracks(
     release: &Release,

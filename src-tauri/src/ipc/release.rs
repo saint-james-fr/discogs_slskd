@@ -106,6 +106,16 @@ pub(super) async fn download_best(
     dss_api::release::download_best(&api, release_id).await
 }
 
+/// "Download anyway": the best source's files without the title and length check.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn download_best_unverified(
+    api: State<'_, Api>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    dss_api::release::download_best_unverified(&api, release_id).await
+}
+
 /// Queue downloads for these positions from the best source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

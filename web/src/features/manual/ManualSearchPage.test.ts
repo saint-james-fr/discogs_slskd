@@ -404,6 +404,49 @@ it("shows the reason a folder was refused, not a bare failure", async () => {
   expect(note.textContent).toContain("the length is more than 5 s off");
 });
 
+it("lets the user take a folder anyway after a length refusal", async () => {
+  const downloadSuggestion = vi.fn(() =>
+    Promise.reject(
+      new Error(
+        'cannot download: the file for track "1" is not a confident match (the length is more than 5 s off)',
+      ),
+    ),
+  );
+  const downloadSuggestionUnverified = vi.fn(() => 7);
+  mockApp({
+    lookupSoulseek: () => lookup({ suggestions: [suggestion({ name: "Clair Obscur OST" })] }),
+    downloadSuggestion,
+    downloadSuggestionUnverified,
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  await userEvent.click(within(results).getByRole("button", { name: /^Download$/ }));
+  await userEvent.click(await within(results).findByRole("button", { name: "Download anyway" }));
+
+  await waitFor(() => {
+    expect(downloadSuggestionUnverified).toHaveBeenCalledTimes(1);
+  });
+  expect(await within(results).findByText(/Download started for “Clair Obscur OST”/)).toBeTruthy();
+  expect(within(results).queryByRole("button", { name: "Download anyway" })).toBeNull();
+});
+
+it("does not offer to overrule a refusal that has no file to take", async () => {
+  mockApp({
+    lookupSoulseek: () => lookup({ suggestions: [suggestion({ name: "Waves I" })] }),
+    downloadSuggestion: () => Promise.reject(new Error('cannot download: no source folder holds track "2"')),
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  await userEvent.click(within(results).getByRole("button", { name: /^Download/ }));
+
+  expect((await within(results).findByRole("alert")).textContent).toContain("no source folder");
+  expect(within(results).queryByRole("button", { name: "Download anyway" })).toBeNull();
+});
+
 it("runs a row's manual search on arrival and drops the query", async () => {
   const lookupSoulseek = vi.fn(() => lookup());
   mockApp({ lookupSoulseek });
