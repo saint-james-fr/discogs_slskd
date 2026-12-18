@@ -11,7 +11,7 @@ use domain::{
 use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
-use super::store::load_release;
+use super::store::{load_release, load_releases};
 use crate::jobs::{JobFailure, RELEASE_LIMIT, failures_for_release};
 use crate::settings::read_ranking;
 use crate::store::StoreError;
@@ -138,6 +138,56 @@ pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreErr
         summaries.push(summary_from_row(row)?);
     }
     Ok(summaries)
+}
+
+/// One active transfer with the release row the Transfers page shows beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveTransferLine {
+    pub summary: ReleaseSummary,
+    pub transfer: ActiveTransfer,
+}
+
+/// Every in-flight transfer across the library, ordered like the Collection list (artist, then title), with the
+/// release summary the Transfers page needs.
+///
+/// One store read for the Transfers page: avoids N× `get_release` over HTTP (issue #78 P3). The summary comes from
+/// the stored rollup and search-activity column; exact ranked progress is not computed because the page only paints
+/// the release row and transfer line.
+pub fn list_active_transfer_lines(
+    conn: &Connection,
+) -> Result<Vec<ActiveTransferLine>, StoreError> {
+    let mut summaries = Vec::new();
+    {
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {} FROM releases r
+             WHERE r.active_transfer_count > 0
+             ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id",
+            *SUMMARY_COLUMNS
+        ))?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            summaries.push(summary_from_row(row)?);
+        }
+    }
+    let ids: Vec<ReleaseId> = summaries.iter().map(|summary| summary.id).collect();
+    let releases = load_releases(conn, &ids)?;
+    let mut lines = Vec::with_capacity(ids.len());
+    for summary in summaries {
+        let Some(release) = releases.get(&summary.id) else {
+            continue;
+        };
+        for transfer in release
+            .transfers
+            .iter()
+            .filter(|transfer| transfer.state.is_active())
+        {
+            lines.push(ActiveTransferLine {
+                summary: summary.clone(),
+                transfer: active_transfer(release, transfer),
+            });
+        }
+    }
+    Ok(lines)
 }
 
 /// One release, from one consistent load: the rollup is computed from the same tracks it returns.

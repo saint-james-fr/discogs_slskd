@@ -33,7 +33,7 @@ impl Streamed {
     }
 }
 
-/// The invalidate-everything event, used on connect, on a lagging subscriber, and when the stream starts.
+/// The invalidate-everything event, used for a lagging subscriber or an unrepresentable notice id.
 #[must_use]
 pub(crate) fn invalidate_all() -> Value {
     json!({ "kind": "invalidate_all" })

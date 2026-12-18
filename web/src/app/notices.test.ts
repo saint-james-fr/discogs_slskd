@@ -110,7 +110,7 @@ it("a burst of release notices costs one refresh, not one per release", async ()
   }
 });
 
-it("refreshes the transfer dock with the list a release notice invalidates", async () => {
+it("refreshes the rail facets (and the dock that reads them) when a release notice lands", async () => {
   const requests: ListRequest[] = [];
   mockApp({
     listReleases: ({ request }) => {
@@ -126,13 +126,18 @@ it("refreshes the transfer dock with the list a release notice invalidates", asy
 
   await waitFor(
     () => {
-      expect(requests.some((request) => request.limit === 0 && request.status === "transferring")).toBe(true);
+      // The dock shares the rail's unscoped limit-0 query, so a release notice refreshes it once — with no second
+      // transferring-only list_releases.
+      const zeroLimit = requests.filter((request) => request.limit === 0);
+      expect(zeroLimit).toHaveLength(1);
+      expect(zeroLimit[0]?.status).toBeNull();
     },
     { timeout: 2_000 },
   );
 });
 
 it("a lost notice refreshes everything on the slow window, not once per event", async () => {
+  // Lag / reconnect recovery (hello no longer sends invalidate_all on first connect — issue #78 P0).
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
   await screen.findByRole("heading", { name: "Collection" });

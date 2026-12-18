@@ -8,7 +8,7 @@ use domain::{
     QueryMemory, Release, ReleaseBuilder, ReleaseId, Rollup, Scope, Source, SourceFile, Timestamp,
     Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
-use dss_core::release::{get_release, list_summaries};
+use dss_core::release::{get_release, list_active_transfer_lines, list_summaries};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{load_release, load_releases, save_release};
 use proptest::prelude::*;
@@ -472,6 +472,72 @@ fn the_schema_refuses_two_active_transfers_for_one_track() {
         [],
     );
     assert!(result.is_err());
+}
+
+#[test]
+fn active_transfer_lines_are_ordered_like_the_list_and_exclude_finished_files() {
+    let mut conn = open_in_memory().unwrap();
+    let mut first = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Zeta".into(),
+            title: "Later".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["A1", "A2", "A3"])
+        .source("alice", &["A1", "A2"])
+        .transfer("t1", "A1", "alice", TransferState::Requested)
+        .transfer("t2", "A2", "alice", TransferState::InProgress { bytes: 10 })
+        .transfer("t0", "A3", "alice", TransferState::Completed)
+        .build()
+        .unwrap();
+    let remote_path = first.sources[0].files[0].path.clone();
+    first
+        .transfers
+        .iter_mut()
+        .find(|transfer| transfer.id.0 == "t1")
+        .unwrap()
+        .remote_path = remote_path;
+    let second = ReleaseBuilder::new(ReleaseId(2))
+        .catalog(Catalog {
+            artist: "Alpha".into(),
+            title: "Earlier".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["B1"])
+        .transfer(
+            "t3",
+            "B1",
+            "bob",
+            TransferState::QueuedAtPeer {
+                since: Timestamp(5),
+            },
+        )
+        .build()
+        .unwrap();
+    save_new(&mut conn, &first);
+    save_new(&mut conn, &second);
+
+    let lines = list_active_transfer_lines(&conn).unwrap();
+
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0].summary.id, second.id);
+    assert_eq!(lines[0].summary.artist, "Alpha");
+    assert_eq!(lines[0].transfer.id.0, "t3");
+    assert_eq!(
+        lines[0].transfer.state,
+        TransferState::QueuedAtPeer {
+            since: Timestamp(5)
+        }
+    );
+    assert_eq!(lines[1].summary.id, first.id);
+    assert_eq!(lines[1].summary.artist, "Zeta");
+    assert_eq!(lines[1].transfer.id.0, "t1");
+    assert_eq!(lines[1].transfer.expected_size, Some(30_000_000));
+    assert_eq!(lines[2].transfer.id.0, "t2");
+    assert_eq!(
+        lines[2].transfer.state,
+        TransferState::InProgress { bytes: 10 }
+    );
 }
 
 #[test]

@@ -53,6 +53,7 @@ pub fn builder() -> Builder<Wry> {
     Builder::<Wry>::new()
         .commands(collect_commands![
             library::list_releases,
+            release::list_active_transfers,
             release::get_release,
             release::hunt_release,
             release::skip_release,

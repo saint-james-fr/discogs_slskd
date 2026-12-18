@@ -10,6 +10,9 @@ export const releaseKeys = {
   detail: (id: number) => ["releases", "detail", id] as const,
 };
 
+/** The Transfers page's one query for every in-flight file; notices and cancellations refresh it. */
+export const transfersDetailsKey = ["transfers", "details"] as const;
+
 /**
  * The build and, when a dev flow started this app, the two axes it resolved. Static for the life of the process, so
  * one read per session is enough.

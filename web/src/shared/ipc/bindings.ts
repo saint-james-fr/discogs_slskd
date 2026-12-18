@@ -10,6 +10,7 @@ import { mockIPC as __TAURI_MOCK_IPC } from "./transport";
 /** Commands */
 export const commands = {
 	listReleases: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<LibraryPage>("list_releases", { request }, options),
+	listActiveTransfers: (options?: InvokeOptions) => __TAURI_INVOKE<ActiveTransferLineDto[]>("list_active_transfers", undefined, options),
 	getRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseView | null>("get_release", { releaseId }, options),
 	/**
 	 *  Starts hunting: the release search is queued, and its state arrives as notices. A release whose tracks are all
@@ -293,6 +294,12 @@ export type ActiveTransferDto = {
 	 *  determinate bar from it; without it the bar is indeterminate.
 	 */
 	expectedSize: number | null,
+};
+
+/**  One Transfers-page line: the release row plus one active file. */
+export type ActiveTransferLineDto = {
+	release: ReleaseRow,
+	transfer: ActiveTransferDto,
 };
 
 export type ActivityDto = {
@@ -1301,6 +1308,7 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
     listReleases: (args: { request: ListRequest }) => LibraryPage | Promise<LibraryPage>,
+    listActiveTransfers: () => ActiveTransferLineDto[] | Promise<ActiveTransferLineDto[]>,
     getRelease: (args: { releaseId: number }) => ReleaseView | null | Promise<ReleaseView | null>,
     huntRelease: (args: { releaseId: number }) => null | Promise<null>,
     skipRelease: (args: { releaseId: number }) => null | Promise<null>,
@@ -1416,6 +1424,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
     return __TAURI_MOCK_IPC((cmd, args) => {
         switch (cmd) {
             case "list_releases": return mockCommandHandler(mockHandlers.listReleases, "list_releases", args);
+            case "list_active_transfers": return mockCommandHandler(mockHandlers.listActiveTransfers, "list_active_transfers", args);
             case "get_release": return mockCommandHandler(mockHandlers.getRelease, "get_release", args);
             case "hunt_release": return mockCommandHandler(mockHandlers.huntRelease, "hunt_release", args);
             case "skip_release": return mockCommandHandler(mockHandlers.skipRelease, "skip_release", args);

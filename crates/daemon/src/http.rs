@@ -34,7 +34,7 @@ use dss_api::{Api, CommandError};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, HttpConnect};
 use dss_core::slskd::HttpSlskd;
-use futures_util::stream::{self, Stream, StreamExt as _};
+use futures_util::stream::{Stream, StreamExt as _};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -496,8 +496,10 @@ fn camel(snake: &str) -> String {
     out
 }
 
-/// The notice stream. Connects with "invalidate everything", then forwards each notice; a subscriber that falls
-/// behind is told to reset rather than being handed a gap.
+/// The notice stream. Forwards each notice; a subscriber that falls behind is told to reset rather than being
+/// handed a gap. There is no hello `invalidate_all`: a fresh browser already fetches once on mount, and a second
+/// wave on connect duplicated every query (issue #78). The browser transport re-invalidates on SSE *reconnect*
+/// so a late mid-session reset still lands.
 async fn events(State(ctx): State<Ctx>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let live = BroadcastStream::new(ctx.events.subscribe()).map(|received| {
         let streamed =
@@ -506,12 +508,7 @@ async fn events(State(ctx): State<Ctx>) -> Sse<impl Stream<Item = Result<Event, 
             .event(streamed.name)
             .data(streamed.data.to_string()))
     });
-    let hello = stream::once(async {
-        Ok(Event::default()
-            .event("notice")
-            .data(events::invalidate_all().to_string()))
-    });
-    Sse::new(hello.chain(live)).keep_alive(KeepAlive::default())
+    Sse::new(live).keep_alive(KeepAlive::default())
 }
 
 /// Decodes a command body: an empty body is "no arguments", anything else must be JSON.
@@ -740,6 +737,7 @@ commands! {
     "get_legacy_status" => get_legacy_status, (),
     "import_legacy" => dss_api::legacy::import_legacy, (),
     "list_releases" => dss_api::library::list_releases, (request: ListRequest),
+    "list_active_transfers" => dss_api::release::list_active_transfers, (),
     "get_running" => dss_api::maintenance::get_running, (),
     "clear_search_queue" => dss_api::maintenance::clear_search_queue, (),
     "cancel_all_downloads" => dss_api::maintenance::cancel_all_downloads, (),

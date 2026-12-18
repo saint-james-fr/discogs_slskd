@@ -65,15 +65,38 @@ const httpInvoke = async <T>(name: string, args?: InvokeArgs): Promise<T> => {
 export const invoke = <T>(name: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> =>
   inShell() ? tauriInvoke<T>(name, args, options) : httpInvoke<T>(name, args);
 
-/** One stream per page, opened on the first `listen`. The server sends `invalidate_all` on every connect. */
+/**
+ * One stream per page, opened on the first `listen`. The daemon does not hello with `invalidate_all` (that
+ * duplicated every cold-load query). A reconnect — an open after the first, or after a connection error — synthesizes
+ * one so a mid-session gap still resets.
+ */
 const handlers = new Map<string, Set<(event: tauriEvent.Event<unknown>) => void>>();
 let stream: EventSource | null = null;
+let streamOpened = false;
+let streamGap = false;
+
+const dispatchNotice = (payload: unknown) => {
+  for (const handler of handlers.get("notice") ?? []) {
+    handler({ event: "notice", id: 0, payload });
+  }
+};
 
 const ensureStream = () => {
   if (stream !== null || inShell()) {
     return;
   }
   stream = new EventSource("/events");
+  stream.addEventListener("error", () => {
+    streamGap = true;
+  });
+  stream.addEventListener("open", () => {
+    const reconnected = streamOpened || streamGap;
+    streamOpened = true;
+    streamGap = false;
+    if (reconnected) {
+      dispatchNotice({ kind: "invalidate_all" });
+    }
+  });
   for (const name of ["notice", "lookup-progress", "maintenance-progress"]) {
     stream.addEventListener(name, (raw) => {
       const payload = JSON.parse((raw as MessageEvent<string>).data) as unknown;
