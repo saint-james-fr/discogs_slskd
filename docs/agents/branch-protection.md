@@ -28,28 +28,29 @@ In **Settings → Branches** (or **Rules → Rulesets**):
 
 Apply the same rules to **`develop`** first (default branch). Mirror on `main` when release promotion is wired up ([release-ci brainstorm](../brainstorms/2026-12-02-release-ci-brainstorm.md)).
 
-## Already applied via API (2026-12-03)
+## Already applied via API (2026-12-03, merge prefs confirmed 2026-12-20)
 
 | Setting | Value |
 |---------|--------|
-| Merge methods | **Create a merge commit** only (rebase + squash off) |
+| Merge methods | **Rebase and merge** + merge commit on; **squash off** |
 | Delete head branch on merge | **On** |
 
 ### How we merge PRs
 
-| GitHub button | Branch commits on `main` | Extra merge commit? |
-|---------------|--------------------------|---------------------|
-| **Create a merge commit** (`gh pr merge -m`) | **Same SHAs** as on the PR branch | Yes — one merge commit ties the branch in |
-| Rebase and merge | **Rewritten** (new SHAs) | No |
-| Squash and merge | **Squashed** into one new commit | No |
+**Default: rebase and merge** — linear `develop`, one commit per PR commit, no merge commit on the trunk.
 
-Default: **merge commit** so PR commits are ported unchanged. For a **linear `main` with no merge commit** and the same SHAs, merge locally only when fast-forward is possible:
+| GitHub / CLI | Result on `develop` |
+|--------------|---------------------|
+| **Rebase and merge** (`gh pr merge --rebase`) | Linear history; replayed commits get **new SHAs** |
+| Create a merge commit (`gh pr merge --merge`) | **Avoid** unless you explicitly want a merge bubble |
+| Squash and merge | **Disabled** on the repo |
+
+**Syncing a PR branch with `develop`:** rebase onto `develop`, do not merge `develop` into the PR branch (keeps review diffs clean and matches how we land PRs).
 
 ```bash
-git fetch origin main && git checkout main && git merge --ff-only origin/<branch> && git push
+git fetch origin develop && git checkout <branch> && git rebase origin/develop && git push --force-with-lease
 ```
 
-(GitHub’s PR UI does not offer fast-forward-only.)
 | Check workflow `permissions` | `contents: read` on both jobs |
 | Default `GITHUB_TOKEN` workflow permissions | **Read**; cannot approve PRs |
 | Dependabot vulnerability alerts | **Enabled** (PUT) |
@@ -81,5 +82,6 @@ Until protection exists: agree as a team to **PR-only** to `main`, or downgrade 
 ## Agent checklist before merge
 
 1. `gh pr checks` — **gate** + **slskd contract** green.
-2. Do not merge if branch protection is off unless you accept direct-push risk consciously.
-3. Close linked issue after merge with regression test named in the comment.
+2. Merge with **`gh pr merge <n> --rebase`**, not `--merge` or `--squash`.
+3. Do not merge if branch protection is off unless you accept direct-push risk consciously.
+4. Close linked issue after merge with regression test named in the comment.
