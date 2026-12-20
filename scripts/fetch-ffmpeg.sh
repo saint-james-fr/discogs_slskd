@@ -59,11 +59,9 @@ if [[ "$digest" != "$sha" ]]; then
 fi
 
 mkdir -p "$tmp/extract"
-if command -v unzip >/dev/null 2>&1; then
-  unzip -q "$archive" -d "$tmp/extract"
-else
-  tar -xf "$archive" -C "$tmp/extract"
-fi
+# shellcheck source=extract-zip.sh
+source "$(dirname "$0")/extract-zip.sh"
+extract_zip "$archive" "$tmp/extract"
 
 rm -rf "$out"
 mkdir -p "$out"

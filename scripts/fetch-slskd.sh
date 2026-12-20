@@ -42,12 +42,9 @@ fi
 
 rm -rf "$out"
 mkdir -p "$out"
-if command -v unzip >/dev/null 2>&1; then
-  unzip -q "$tmp/$archive" -d "$out"
-else
-  # bsdtar (macOS, Windows) reads zip; GNU tar does not, and unzip is always there on Linux.
-  tar -xf "$tmp/$archive" -C "$out"
-fi
+# shellcheck source=extract-zip.sh
+source "$(dirname "$0")/extract-zip.sh"
+extract_zip "$tmp/$archive" "$out"
 for binary in "$out/slskd" "$out/slskd.exe"; do
   [[ -f "$binary" ]] && chmod +x "$binary"
 done
