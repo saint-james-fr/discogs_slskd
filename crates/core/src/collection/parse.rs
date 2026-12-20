@@ -188,11 +188,6 @@ fn timestamp(text: &str) -> Option<Timestamp> {
 /// Tracks in sleeve order. Headings are section titles and index entries group their sub-tracks, so neither is a
 /// track. A track without a position is numbered by its place (`#3`), and a repeated position gets a suffix
 /// (`A1#2`): Discogs allows both, and a position is a track's identity here.
-///
-/// The exception is a tracklist whose positions are all plain numbers and still repeat: a digital release that
-/// Discogs lists as "1" on every row. A suffix there (`1`, `1#2`, `1#3`) would end up as the track number in the
-/// tags, so the rows are numbered by their place in the sleeve instead (`1`, `2`, `3`), which is what the positions
-/// were meant to say. Vinyl sides (`A`, `A`, `A`) keep the suffix: their order is not a number.
 fn tracks(tracklist: &[TracklistEntry]) -> Vec<FetchedTrack> {
     let mut flat = Vec::new();
     for entry in tracklist {
@@ -212,16 +207,12 @@ fn tracks(tracklist: &[TracklistEntry]) -> Vec<FetchedTrack> {
         }
     }
 
-    flat.retain(|(position, entry)| !position.is_empty() || !entry.title.trim().is_empty());
-    let renumber = repeats_plain_numbers(&flat);
-
     let mut seen = HashSet::new();
     flat.into_iter()
+        .filter(|(position, entry)| !position.is_empty() || !entry.title.trim().is_empty())
         .enumerate()
         .map(|(index, (position, entry))| {
-            let base = if renumber {
-                (index + 1).to_string()
-            } else if position.is_empty() {
+            let base = if position.is_empty() {
                 format!("#{}", index + 1)
             } else {
                 position
@@ -239,20 +230,6 @@ fn tracks(tracklist: &[TracklistEntry]) -> Vec<FetchedTrack> {
             }
         })
         .collect()
-}
-
-/// Whether the positions that are there are all plain numbers and at least one repeats. Blank positions do not
-/// count against it: they are numbered by their place anyway.
-fn repeats_plain_numbers(flat: &[(String, &TracklistEntry)]) -> bool {
-    let mut seen = HashSet::new();
-    let mut repeated = false;
-    for (position, _) in flat.iter().filter(|(position, _)| !position.is_empty()) {
-        if !position.bytes().all(|byte| byte.is_ascii_digit()) {
-            return false;
-        }
-        repeated |= !seen.insert(position.as_str());
-    }
-    repeated
 }
 
 /// `"4:38"` or `"1:02:03"`. Discogs leaves it empty when unknown.
@@ -386,59 +363,6 @@ mod tests {
             .map(|track| track.position.0.as_str())
             .collect();
         assert_eq!(positions, ["A", "A#2", "A#3"]);
-    }
-
-    #[test]
-    fn a_digital_release_listed_as_track_one_throughout_is_numbered_by_its_place() {
-        let entry = |position: &str, title: &str| TracklistEntry {
-            kind: "track".into(),
-            position: position.into(),
-            title: title.into(),
-            duration: "3:10".into(),
-            sub_tracks: Vec::new(),
-        };
-        let parsed = tracks(&[
-            entry("1", "Lumière"),
-            entry("1", "Maelle"),
-            entry("1", "Sciel"),
-            entry("", "Verso"),
-        ]);
-        let positions: Vec<_> = parsed
-            .iter()
-            .map(|track| track.position.0.as_str())
-            .collect();
-        assert_eq!(positions, ["1", "2", "3", "4"]);
-        let titles: Vec<_> = parsed.iter().map(|track| track.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            ["Lumière", "Maelle", "Sciel", "Verso"],
-            "sleeve order"
-        );
-    }
-
-    #[test]
-    fn numbers_that_do_not_repeat_keep_the_positions_discogs_gave() {
-        let entry = |position: &str, title: &str| TracklistEntry {
-            kind: "track".into(),
-            position: position.into(),
-            title: title.into(),
-            duration: String::new(),
-            sub_tracks: Vec::new(),
-        };
-        // A gap is Discogs' own numbering (a track left off the listing), not a defect to repair.
-        let parsed = tracks(&[entry("1", "One"), entry("3", "Three"), entry("4", "Four")]);
-        let positions: Vec<_> = parsed
-            .iter()
-            .map(|track| track.position.0.as_str())
-            .collect();
-        assert_eq!(positions, ["1", "3", "4"]);
-        // A side letter that repeats is not a number: it keeps its suffix, as `repeated_positions_get_a_suffix` pins.
-        let mixed = tracks(&[entry("1", "One"), entry("1", "Again"), entry("A", "Side")]);
-        let positions: Vec<_> = mixed
-            .iter()
-            .map(|track| track.position.0.as_str())
-            .collect();
-        assert_eq!(positions, ["1", "1#2", "A"]);
     }
 
     #[test]
