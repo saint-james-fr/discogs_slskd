@@ -1,6 +1,6 @@
 options:
-  # Last released tag: 2.0.1+ is computed from here.
-  prev_tag: "v2.1.0"
+  # Versio reads `prev_tag` tag message as JSON. Release tags stay human-readable; `versio-prev` carries metadata.
+  prev_tag: "versio-prev"
 
 projects:
   - name: "darksoulseek"
