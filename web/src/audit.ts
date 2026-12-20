@@ -894,6 +894,7 @@ mockCommands({
           flaggedFiles: 0,
           covered: null,
           coverage: [],
+          renumbered: false,
           tracks,
         },
         {
@@ -907,6 +908,7 @@ mockCommands({
           flaggedFiles: 0,
           covered: null,
           coverage: [],
+          renumbered: false,
           tracks,
         },
       ],

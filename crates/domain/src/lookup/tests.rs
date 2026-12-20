@@ -315,6 +315,29 @@ fn a_disc_and_track_file_name_is_one_position_not_the_disc_number_for_every_file
 }
 
 #[test]
+fn files_that_read_as_the_same_track_are_numbered_by_file_order_and_flagged() {
+    // Two discs flattened into one folder: "01" twice. The folder stays takeable, and the caller can warn.
+    let (tracks, renumbered) = tracklist_with_repair(&[
+        file("01 Intro.flac"),
+        file("02 Verso.flac"),
+        file("01 Outro.flac"),
+    ]);
+
+    assert!(renumbered);
+    let positions: Vec<&str> = tracks.iter().map(|t| t.position.as_str()).collect();
+    assert_eq!(positions, ["1", "2", "3"]);
+    let titles: Vec<&str> = tracks.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["Intro", "Verso", "Outro"],
+        "file order, titles kept"
+    );
+
+    let (_, clean) = tracklist_with_repair(&[file("01 Intro.flac"), file("02 Verso.flac")]);
+    assert!(!clean, "a folder that numbers itself is left alone");
+}
+
+#[test]
 fn a_number_dash_name_or_a_date_is_still_not_a_disc_and_track() {
     let tracks = tracklist_of(&[
         file("01-Lumiere.flac"),

@@ -138,6 +138,8 @@ pub struct SuggestionDto {
     /// The folder's files as a tracklist, so the page can show them before anything is written (unlinked searches
     /// have no catalog tracklist to show instead).
     pub tracks: Vec<PickedTrackDto>,
+    /// Two files read as the same track number, so the folder's tracks are numbered by file order. The page warns.
+    pub renumbered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -383,6 +385,7 @@ fn catalog_dto(link: &CatalogLink) -> CatalogDto {
 }
 
 fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
+    let (tracks, renumbered) = domain::lookup::tracklist_with_repair(&suggestion.files);
     SuggestionDto {
         rank: u32::try_from(suggestion.rank).unwrap_or(u32::MAX),
         peer: suggestion.peer.0,
@@ -400,7 +403,8 @@ fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
             .covered
             .map(|covered| u32::try_from(covered).unwrap_or(u32::MAX)),
         coverage: suggestion.coverage.unwrap_or_default(),
-        tracks: domain::lookup::tracklist_of(&suggestion.files)
+        renumbered,
+        tracks: tracks
             .into_iter()
             .map(|track| PickedTrackDto {
                 position: track.position,

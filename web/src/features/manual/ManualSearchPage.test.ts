@@ -18,6 +18,7 @@ const suggestion = (overrides: Partial<SuggestionDto> = {}): SuggestionDto => ({
   flaggedFiles: 0,
   covered: null,
   coverage: [],
+  renumbered: false,
   tracks: [
     { position: "1", title: "Paper Girl", durationSeconds: 220 },
     { position: "2", title: "Microscopic", durationSeconds: 200 },
@@ -402,6 +403,23 @@ it("shows the reason a folder was refused, not a bare failure", async () => {
 
   const note = await within(results).findByRole("alert");
   expect(note.textContent).toContain("the length is more than 5 s off");
+});
+
+it("warns when a folder's files share a track number and were numbered by file order", async () => {
+  mockApp({
+    lookupSoulseek: () =>
+      lookup({
+        suggestions: [
+          suggestion({ name: "Two discs in one folder", renumbered: true }),
+          suggestion({ rank: 2, name: "Tidy folder" }),
+        ],
+      }),
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  expect(within(results).getAllByText("Numbered by file order")).toHaveLength(1);
 });
 
 it("lets the user take a folder anyway after a length refusal", async () => {
