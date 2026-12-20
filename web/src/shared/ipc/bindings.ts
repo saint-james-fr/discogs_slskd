@@ -1183,9 +1183,7 @@ export type SuggestionDto = {
 	 *  have no catalog tracklist to show instead).
 	 */
 	tracks: PickedTrackDto[],
-	/**
-	 *  Two files read as the same track number, so the folder's tracks are numbered by file order. The page warns.
-	 */
+	/**  Two files read as the same track number, so the folder's tracks are numbered by file order. The page warns. */
 	renumbered: boolean,
 };
 
