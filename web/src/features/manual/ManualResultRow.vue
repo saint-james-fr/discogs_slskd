@@ -112,6 +112,9 @@ const onRowClick = (event: MouseEvent) => {
             />
           </template>
           <UiPill v-if="check" tone="warn">{{ check }}</UiPill>
+          <UiPill v-if="suggestion.renumbered" tone="warn" title="Two files have the same track number">
+            Numbered by file order
+          </UiPill>
         </span>
       </div>
       <span class="action">

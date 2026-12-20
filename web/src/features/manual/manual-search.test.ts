@@ -41,6 +41,7 @@ const suggestion = (overrides: Partial<SuggestionDto> = {}): SuggestionDto => ({
   flaggedFiles: 0,
   covered: null,
   coverage: [],
+  renumbered: false,
   tracks: [],
   ...overrides,
 });

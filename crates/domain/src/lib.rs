@@ -42,7 +42,7 @@ pub use input::{
 };
 pub use lookup::{
     CatalogLink, GuessTrack, Lookup, LookupMode, Suggestion, guess_credit, lookup, lookup_query,
-    tracklist_of,
+    tracklist_of, tracklist_with_repair,
 };
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};

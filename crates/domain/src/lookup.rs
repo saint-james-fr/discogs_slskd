@@ -478,6 +478,29 @@ fn is_share_root(component: &str) -> bool {
 /// when they have them ("01 Title.flac" → "1"), which is what makes a picked folder behave like a release.
 #[must_use]
 pub fn tracklist_of(files: &[SourceFile]) -> Vec<GuessTrack> {
+    tracklist_with_repair(files).0
+}
+
+/// [`tracklist_of`], and whether the file names' own numbers repeated. Two files that read as the same track
+/// ("01 Intro", "01 Outro" from two discs flattened into one folder) cannot both be that position, so the whole
+/// folder is numbered by file order instead and the page says so: the user can still take the folder, which a
+/// refusal ("tracklist has position 1 twice") did not allow.
+#[must_use]
+pub fn tracklist_with_repair(files: &[SourceFile]) -> (Vec<GuessTrack>, bool) {
+    let mut tracks = tracklist_by_name(files);
+    let mut seen = std::collections::HashSet::new();
+    let repeated = !tracks
+        .iter()
+        .all(|track| seen.insert(track.position.clone()));
+    if repeated {
+        for (index, track) in tracks.iter_mut().enumerate() {
+            track.position = (index + 1).to_string();
+        }
+    }
+    (tracks, repeated)
+}
+
+fn tracklist_by_name(files: &[SourceFile]) -> Vec<GuessTrack> {
     files
         .iter()
         .enumerate()

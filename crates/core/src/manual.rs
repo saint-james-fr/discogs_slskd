@@ -230,7 +230,8 @@ impl App {
         } else {
             // No catalog: the folder's file names are the only tracklist there is.
             let (artist, title) = domain::guess_credit(&suggestion.directory);
-            let tracks = domain::tracklist_of(&suggestion.files)
+            let tracks = domain::tracklist_with_repair(&suggestion.files)
+                .0
                 .into_iter()
                 .map(|track| FetchedTrack {
                     position: Position(track.position),
