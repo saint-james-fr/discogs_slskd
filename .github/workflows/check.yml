@@ -68,9 +68,12 @@ jobs:
           key: cargo-machete-0.9.1-${{ runner.os }}
 
       - name: cargo-machete
-        if: matrix.side == 'rust' && github.event_name == 'push' && steps.machete-cache.outputs.cache-hit != 'true'
+        if: matrix.side == 'rust' && github.event_name == 'push'
         # 0.10+ needs unstable `path::is_empty`; pin until upstream fixes (E0658 on 1.95).
-        run: cargo install cargo-machete --version 0.9.1 --locked
+        run: |
+          if ! command -v cargo-machete >/dev/null; then
+            cargo install cargo-machete --version 0.9.1 --locked
+          fi
 
       - uses: actions/setup-node@v4
         if: matrix.side == 'web' && (github.event_name == 'push' || steps.paths.outputs.web == 'true')
