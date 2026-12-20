@@ -285,6 +285,50 @@ fn a_picked_folder_becomes_a_tracklist_from_its_file_names() {
     assert_eq!(tracks[0].duration_secs, Some(220));
 }
 
+fn file(name: &str) -> SourceFile {
+    SourceFile {
+        path: format!("Music\\Lorien Testard\\Clair Obscur OST\\{name}"),
+        size: 1,
+        extension: "flac".into(),
+        bit_rate: None,
+        bit_depth: Some(16),
+        sample_rate: Some(44_100),
+        length_secs: Some(200),
+    }
+}
+
+#[test]
+fn a_disc_and_track_file_name_is_one_position_not_the_disc_number_for_every_file() {
+    // "1-01 Title" is disc 1, track 1. Read as "1" with the title "01 Title", every file of the disc got the same
+    // position and the folder could not become a tracklist ("tracklist has position 1 twice").
+    let tracks = tracklist_of(&[
+        file("1-01 Lumiere.flac"),
+        file("1-02 Maelle.flac"),
+        file("2-01 Sciel.flac"),
+        file("02-10 Verso.flac"),
+    ]);
+
+    let positions: Vec<&str> = tracks.iter().map(|t| t.position.as_str()).collect();
+    assert_eq!(positions, ["1-1", "1-2", "2-1", "2-10"]);
+    let titles: Vec<&str> = tracks.iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(titles, ["Lumiere", "Maelle", "Sciel", "Verso"]);
+}
+
+#[test]
+fn a_number_dash_name_or_a_date_is_still_not_a_disc_and_track() {
+    let tracks = tracklist_of(&[
+        file("01-Lumiere.flac"),
+        file("2020-05-01 Live.flac"),
+        file("2-Step.flac"),
+    ]);
+
+    assert_eq!(tracks[0].position, "1");
+    assert_eq!(tracks[0].title, "Lumiere");
+    // Neither is a disc and track: a four-digit year and "2-Step" read as they did before.
+    assert_eq!(tracks[1].position, "2020");
+    assert_eq!(tracks[2].position, "2");
+}
+
 #[test]
 fn a_folder_named_the_way_people_name_them_gives_an_artist_and_a_title() {
     // The last component names the release; the one above it is the artist, when it is there at all.

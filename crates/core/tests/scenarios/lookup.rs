@@ -339,9 +339,10 @@ fn taking_one_track_from_a_folder_downloads_only_that_track() {
 }
 
 #[test]
-fn a_folder_with_a_repeated_position_leaves_no_empty_other_release() {
+fn a_folder_with_a_repeated_position_downloads_numbered_by_file_order() {
     let mut w = World::new();
-    // Two files claim track 1, so the folder cannot become a tracklist. The row must not survive the refusal.
+    // Two files claim track 1. Refusing the folder ("tracklist has position 1 twice") left the user with no way to
+    // take it, so the folder is numbered by file order and the page warns instead.
     w.slskd().add_peer(
         FakePeer::new("dup")
             .sharing("Music\\Broadcast\\Tender Buttons\\01 Paper Girl.flac")
@@ -349,12 +350,18 @@ fn a_folder_with_a_repeated_position_leaves_no_empty_other_release() {
     );
     let found = w.lookup("broadcast tender buttons", LookupMode::Release);
 
-    let failure = w.download_suggestion_error(&found.suggestions[0], None);
+    let id = w.download_suggestion(&found.suggestions[0], None);
+    w.run_until_idle();
 
-    assert!(failure.contains("twice"), "the refusal says why: {failure}");
-    assert!(
-        w.list().is_empty(),
-        "a failed download must not leave an empty Other row behind"
+    let view = w.view(id);
+    let positions: Vec<&str> = view.tracks.iter().map(|t| t.position.0.as_str()).collect();
+    assert_eq!(positions, ["1", "2"]);
+    assert_eq!(view.tracks[1].title, "Microscopic");
+    assert_eq!(view.summary.rollup.filed, 2);
+    assert_eq!(
+        w.list().len(),
+        1,
+        "one release, not an empty one left behind"
     );
 }
 
@@ -393,6 +400,31 @@ fn a_linked_folder_with_the_wrong_lengths_downloads_once_the_user_says_anyway() 
         1,
         "the retry reused the release the refusal made"
     );
+}
+
+#[test]
+fn a_disc_and_track_folder_downloads_instead_of_repeating_position_one() {
+    let mut w = World::new();
+    // The Clair Obscur shape: every file starts "1-NN", so the disc number used to be every file's position.
+    w.slskd().add_peer(
+        FakePeer::new("discs")
+            .sharing("Music\\Lorien Testard\\Clair Obscur OST\\1-01 Lumiere.flac")
+            .sharing("Music\\Lorien Testard\\Clair Obscur OST\\1-02 Maelle.flac")
+            .sharing("Music\\Lorien Testard\\Clair Obscur OST\\1-03 Sciel.flac"),
+    );
+    let found = w.lookup("clair obscur", LookupMode::Release);
+
+    let id = w.download_suggestion(&found.suggestions[0], None);
+    w.run_until_idle();
+
+    let view = w.view(id);
+    let positions: Vec<&str> = view.tracks.iter().map(|t| t.position.0.as_str()).collect();
+    assert_eq!(positions, ["1-1", "1-2", "1-3"]);
+    assert_eq!(
+        view.tracks[0].title, "Lumiere",
+        "the number leaves the title"
+    );
+    assert_eq!(view.summary.rollup.filed, 3);
 }
 
 #[test]

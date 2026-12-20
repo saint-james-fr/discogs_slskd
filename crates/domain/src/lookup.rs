@@ -507,9 +507,13 @@ pub struct GuessTrack {
     pub duration_secs: Option<u32>,
 }
 
-/// "01 - Title", "1. Title", "03 Title" → the number and the rest. Anything else is a title with no number.
+/// "01 - Title", "1. Title", "03 Title" → the number and the rest. "1-02 Title" is disc 1, track 2 and reads as
+/// the position "1-2", the way Discogs writes it. Anything else is a title with no number.
 fn split_track_number(stem: &str) -> (Option<String>, &str) {
     let trimmed = stem.trim_start();
+    if let Some((position, rest)) = split_disc_and_track(trimmed) {
+        return (Some(position), rest);
+    }
     let digits: String = trimmed.chars().take_while(char::is_ascii_digit).collect();
     if digits.is_empty() {
         return (None, trimmed);
@@ -522,6 +526,34 @@ fn split_track_number(stem: &str) -> (Option<String>, &str) {
         // Digits and nothing else is a title, not a track number.
         _ => (None, trimmed),
     }
+}
+
+/// "1-01 Title", "02-10 - Title" → ("1-1", "Title"), ("2-10", "Title"). A disc is one or two digits and a track
+/// one to three, so a year ("2020-05-01") and a name that starts with a number and a dash ("2-Step") are not read
+/// as a disc and track. Without this the disc number alone became the position, and every file of a disc shared it.
+fn split_disc_and_track(text: &str) -> Option<(String, &str)> {
+    let disc_len = text.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=2).contains(&disc_len) {
+        return None;
+    }
+    let after_disc = text[disc_len..].strip_prefix('-')?;
+    let track_len = after_disc.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=3).contains(&track_len) {
+        return None;
+    }
+    let rest = after_disc[track_len..]
+        .trim_start()
+        .trim_start_matches(['.', '-', '_'])
+        .trim_start();
+    // The number is followed by a separator and a title, like the single-number form requires.
+    let separated =
+        after_disc[track_len..].starts_with(|c: char| c.is_whitespace() || matches!(c, '.' | '_'));
+    if rest.is_empty() || !separated {
+        return None;
+    }
+    let disc: u32 = text[..disc_len].parse().ok()?;
+    let track: u32 = after_disc[..track_len].parse().ok()?;
+    Some((format!("{disc}-{track}"), rest))
 }
 
 #[cfg(test)]
